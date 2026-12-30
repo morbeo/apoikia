@@ -41,6 +41,11 @@ export class Game {
   changed: () => void = () => {};
   /** open or close the build menu; the dock sets it */
   toggleBuild: () => void = () => {};
+  closeBuild: () => void = () => {};
+  /** a building being dragged out of the build menu; `live` once it has left its card */
+  carry: { type: BType; pointer: number; x: number; y: number; live: boolean } | null = null;
+  /** a drag just ended, so the click the browser sends after it means nothing */
+  dropped = false;
   private lag = 0;
   private lastSave = 0;
   private lastSpeed = 1;
@@ -180,6 +185,31 @@ export class Game {
     this.refresh();
     this.changed();
   }
+  /** press on a card: a click so far, a drag once the pointer moves */
+  grab(type: BType, pointer: number, x: number, y: number): void {
+    this.dropped = false;
+    this.carry = { type, pointer, x, y, live: false };
+  }
+  /** let go over a tile, or anywhere else (-1) to put the building back */
+  drop(t: number, again = false): void {
+    const live = this.carry?.live;
+    this.carry = null;
+    if (!live) return;
+    this.dropped = true;
+    this.closeBuild();
+    if (this.tool.kind === 'build') {
+      if (t < 0) this.setTool({ kind: 'look' });
+      // on a bad spot it says why and stays in hand
+      else this.tap(t, again);
+    }
+    this.changed();
+  }
+  /** a road drawn in one stroke */
+  dragRoad(from: number, to: number): void {
+    this.setTool({ kind: 'road', from });
+    if (to >= 0 && to !== from) this.tap(to);
+    this.setTool({ kind: 'road', from: -1 });
+  }
   /** terraforming drags: start, over, end */
   paintStart(t: number): void {
     this.painted.clear();
@@ -215,7 +245,7 @@ export class Game {
       const tip = why ?? (this.guide ? c.advice(tool.type, spot) : null);
       return tip ? { text: tip, ok: !why } : null;
     }
-    if (tool.kind === 'road') return !this.guide ? null : { text: tool.from < 0 ? 'Click where the road starts' : 'Click where it ends', ok: true };
+    if (tool.kind === 'road') return !this.guide ? null : { text: tool.from < 0 ? 'Drag from start to end, or click where the road starts' : 'Click where it ends', ok: true };
     if (tool.kind === 'shape' && !this.brushTiles(t).length) return { text: 'Only free ground in your territory', ok: false };
     return null;
   }

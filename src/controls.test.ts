@@ -24,10 +24,13 @@ class FakeButton {}
 function setup() {
   const win = target();
   vi.stubGlobal('addEventListener', win.addEventListener);
-  vi.stubGlobal('document', { activeElement: null });
+  const page = { activeElement: null, elementFromPoint: (_x: number, _y: number): unknown => null };
+  vi.stubGlobal('document', page);
   vi.stubGlobal('HTMLInputElement', FakeInput);
   vi.stubGlobal('HTMLButtonElement', FakeButton);
   const el = { ...target(), clientHeight: 800, setPointerCapture: () => {} };
+  // everything above y = 500 is scene, the rest is the dock
+  page.elementFromPoint = (_x, y) => (y < 500 ? el : null);
   const game = new Game(new Colony(3));
   const view = {
     renderer: { domElement: el }, camera: { fov: 32 }, look: { x: 0, z: 0, dist: 40, yaw: 0, pitch: 0.8 }, traffic: false,
@@ -87,6 +90,80 @@ describe('mouse', () => {
     expect(s.game.hover).toBeGreaterThan(0);
     s.el.fire('pointerleave');
     expect(s.game.hover).toBe(-1);
+  });
+});
+
+describe('dragging a building from the menu', () => {
+  const mills = () => s.game.colony.buildings.filter((b) => b.type === 'mill').length;
+  it('places it where it is let go', () => {
+    s.game.grab('mill', 1, 0, 600);
+    s.win.fire('pointermove', { clientX: 0, clientY: 400 });
+    expect(s.game.tool.kind).toBe('build');
+    s.win.fire('pointerup', { clientX: 0, clientY: 400 });
+    expect(mills()).toBe(1);
+    expect(s.game.carry).toBeNull();
+    expect(s.game.dropped).toBe(true);
+  });
+  it('a press that hardly moves is still a click', () => {
+    s.game.grab('mill', 1, 0, 600);
+    s.win.fire('pointermove', { clientX: 2, clientY: 602 });
+    s.win.fire('pointerup', { clientX: 2, clientY: 602 });
+    expect([mills(), s.game.dropped, s.game.tool.kind]).toEqual([0, false, 'look']);
+  });
+  it('letting go over the dock, or a cancelled touch, puts it back', () => {
+    for (const end of ['pointerup', 'pointercancel']) {
+      s.game.grab('mill', 1, 0, 600);
+      s.win.fire('pointermove', { clientX: 0, clientY: 400 });
+      s.win.fire(end, { clientX: 0, clientY: end === 'pointerup' ? 600 : 400 });
+      expect([mills(), s.game.tool.kind]).toEqual([0, 'look']);
+    }
+  });
+  it('a bad spot says why and keeps the building in hand', () => {
+    s.view.pick = () => s.game.colony.lander.t;
+    s.game.grab('mill', 1, 0, 600);
+    s.win.fire('pointermove', { clientX: 0, clientY: 400 });
+    s.win.fire('pointerup', { clientX: 0, clientY: 400 });
+    expect(s.game.toasts[0].text).toBe('Something stands here');
+    expect(s.game.tool.kind).toBe('build');
+  });
+  it('Esc mid-drag drops nothing, and other pointers are ignored', () => {
+    s.game.grab('mill', 1, 0, 600);
+    s.win.fire('pointermove', { clientX: 0, clientY: 400 });
+    s.win.fire('pointerup', { pointerId: 2, clientY: 400 });
+    expect(s.game.carry).not.toBeNull();
+    s.key('Escape');
+    s.win.fire('pointerup', { clientX: 0, clientY: 400 });
+    expect(mills()).toBe(0);
+  });
+});
+
+describe('dragging a road', () => {
+  const roads = () => Object.keys(s.game.colony.s.segs).length;
+  it('lays it from press to release and is ready for the next', () => {
+    s.game.pickTool('road');
+    s.el.fire('pointerdown');
+    s.el.fire('pointermove', { clientX: 6 });
+    s.el.fire('pointerup', { clientX: 4 });
+    expect(roads()).toBe(1);
+    expect(s.game.tool).toEqual({ kind: 'road', from: -1 });
+    expect(s.view.look.x).toBe(0);
+  });
+  it('two clicks still work', () => {
+    s.game.pickTool('road');
+    for (const clientX of [0, 4]) {
+      s.el.fire('pointerdown', { clientX });
+      s.el.fire('pointerup', { clientX });
+    }
+    expect(roads()).toBe(1);
+  });
+  it('from ground that takes no road the drag moves the view', () => {
+    s.game.pickTool('road');
+    s.view.pick = () => s.game.colony.lander.t;
+    s.el.fire('pointerdown');
+    s.el.fire('pointermove', { clientX: 60 });
+    s.el.fire('pointerup', { clientX: 60 });
+    expect(roads()).toBe(0);
+    expect(s.view.look.x).toBeLessThan(0);
   });
 });
 

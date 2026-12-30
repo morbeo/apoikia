@@ -250,6 +250,8 @@ function HelpPanel({ game }: { game: Game }) {
       <h3>Controls</h3>
       <dl>
         <dt>Drag</dt><dd>move the view (one finger on touch)</dd>
+        <dt>Drag a card</dt><dd>place that building where you let go</dd>
+        <dt>Drag with Road</dt><dd>lay a road from start to end</dd>
         <dt>Right-drag, Q E</dt><dd>turn and tilt (two fingers on touch)</dd>
         <dt>Wheel, pinch</dt><dd>zoom</dd>
         <dt>W A S D, arrows</dt><dd>move the view</dd>
@@ -275,18 +277,20 @@ function Dock({ game }: { game: Game }) {
   const [group, setGroup] = useState<Group>('Materials');
   const next = game.guided ? game.milestone?.build : undefined;
   game.toggleBuild = () => { if (!menu && next) setGroup(bdef(next).group); setMenu(!menu); game.setTool({ kind: 'look' }); };
-  const pick = (type: BType) => { game.setTool({ kind: 'build', type }); setMenu(false); };
+  game.closeBuild = () => setMenu(false);
+  const pick = (type: BType) => { if (game.dropped) return; game.setTool({ kind: 'build', type }); setMenu(false); };
   const tool = (label: string, key: string, on: boolean, f: () => void) => <button class={on ? 'on' : ''} title={`${label} (${key})`} onClick={() => { setMenu(false); f(); }}>{label}</button>;
   const hint = game.hint();
   return (
     <footer class="dock">
       {hint && <p class={`hint ${hint.quiet ? 'quiet' : hint.ok ? '' : 'bad'}`}>{hint.text}</p>}
       {menu && (
-        <div class="sheet">
+        <div class={`sheet${game.carry?.live ? ' away' : ''}`}>
+          {game.guide && <p>Drag a building onto the ground, or click it and then the spot.</p>}
           <nav>{GROUPS.map((g) => <button key={g} class={g === group ? 'on' : ''} onClick={() => setGroup(g)}>{g}{next && bdef(next).group === g ? <i class="dot" /> : null}</button>)}</nav>
           <div class="cards">
             {BTYPES.filter((b) => b !== 'lander' && bdef(b).group === group).map((b) => (
-              <button key={b} class={b === next ? 'next' : ''} onClick={() => pick(b)}><b>{bdef(b).name}</b>{game.guide && <span>{bdef(b).hint}</span>}{!game.colony.s.sandbox && <Cost stock={bdef(b).cost} />}</button>
+              <button key={b} class={b === next ? 'next' : ''} onPointerDown={(e) => { if (e.button === 0) game.grab(b, e.pointerId, e.clientX, e.clientY); }} onClick={() => pick(b)}><b>{bdef(b).name}</b>{game.guide && <span>{bdef(b).hint}</span>}{!game.colony.s.sandbox && <Cost stock={bdef(b).cost} />}</button>
             ))}
           </div>
         </div>

@@ -23,6 +23,8 @@ Play it at https://morbeo.github.io/apoikia/
   instant, all land is yours and there are no meteors; the Goods panel can add goods to haul.
 - **Guide**: goals, tips and explanations can be turned off on the goal card or in the menu. The choice
   is remembered. Reasons why something can't be built always show.
+- **Dragging**: drag a building from the build menu onto the ground, or with the road tool drag from where a
+  road starts to where it ends. Clicking works too.
 - Drag to move, right-drag or `Q`/`E` to turn, wheel to zoom, `Space` and `1`–`3` for speed, `B` build,
   `R` road, `P` post, `X` demolish. On touch: one finger moves, two turn and zoom.
 

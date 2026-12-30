@@ -4,12 +4,17 @@ import type { View } from './view';
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
+/** pixels a pointer may wander and still count as a click */
+const SLOP = 5;
+/** on touch the building floats this far above the finger, so it can be seen */
+const LIFT = 56;
+
 /** pointer, touch and keyboard → camera and tools */
 export function bindInput(game: Game, view: View) {
   const el = view.renderer.domElement;
   const held = new Set<string>();
   const touches = new Map<number, { x: number; y: number }>();
-  let drag: { mode: 'pan' | 'turn' | 'paint' | 'pinch'; x: number; y: number; moved: number } | null = null;
+  let drag: { mode: 'pan' | 'turn' | 'paint' | 'pinch' | 'road'; x: number; y: number; moved: number; from: number } | null = null;
 
   const pan = (dx: number, dy: number) => {
     const L = view.look;
@@ -31,10 +36,16 @@ export function bindInput(game: Game, view: View) {
     (document.activeElement as HTMLElement | null)?.blur();
     if (e.pointerType === 'touch') {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (touches.size === 2) { drag = { mode: 'pinch', x: 0, y: 0, moved: 99 }; return; }
+      if (touches.size === 2) {
+        if (drag?.mode === 'road' && drag.moved > SLOP) game.setTool({ kind: 'road', from: -1 });
+        drag = { mode: 'pinch', x: 0, y: 0, moved: 99, from: -1 };
+        return;
+      }
     }
-    const mode = e.button === 2 ? 'turn' : e.button === 0 && game.tool.kind === 'shape' ? 'paint' : 'pan';
-    drag = { mode, x: e.clientX, y: e.clientY, moved: 0 };
+    // a road starts on ground that can carry one; anywhere else the drag still moves the view
+    const from = e.button === 0 && game.tool.kind === 'road' ? under(e) : -1;
+    const mode = e.button === 2 ? 'turn' : e.button === 0 && game.tool.kind === 'shape' ? 'paint' : from >= 0 && game.colony.roadable(from) ? 'road' : 'pan';
+    drag = { mode, x: e.clientX, y: e.clientY, moved: 0, from };
     if (mode === 'paint') { const t = under(e); game.move(t); if (t >= 0) game.paintStart(t); }
   });
   el.addEventListener('pointermove', (e) => {
@@ -50,36 +61,66 @@ export function bindInput(game: Game, view: View) {
       if (Math.abs(da) > Math.PI) da -= Math.sign(da) * Math.PI * 2;
       view.look.yaw += da;
       turn(0, (to.y - was.y) * 0.5);
-      if (game.tool.kind === 'shape') pan((to.x - was.x) / 2, 0);
+      if (game.tool.kind === 'shape' || game.tool.kind === 'road') pan((to.x - was.x) / 2, 0);
       touches.set(e.pointerId, to);
       return;
     }
     if (drag) {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      const still = drag.moved <= SLOP;
       drag.moved += Math.abs(dx) + Math.abs(dy);
       drag.x = e.clientX;
       drag.y = e.clientY;
       if (drag.mode === 'turn') turn(dx, dy);
-      else if (drag.mode === 'pan' && drag.moved > 5) pan(dx, dy);
+      else if (drag.mode === 'pan' && drag.moved > SLOP) pan(dx, dy);
       else if (drag.mode === 'paint') { const t = under(e); game.move(t); game.paint(t); }
-      if (drag.moved > 5) return;
+      else if (drag.mode === 'road' && drag.moved > SLOP) {
+        if (still) game.setTool({ kind: 'road', from: drag.from });
+        game.move(under(e));
+      }
+      if (drag.moved > SLOP) return;
     }
     game.move(under(e));
   });
   const up = (e: PointerEvent) => {
     touches.delete(e.pointerId);
     if (drag?.mode === 'pinch') { if (!touches.size) drag = null; return; }
-    if (drag && drag.moved <= 5 && drag.mode === 'pan' && e.type === 'pointerup') {
+    if (drag?.mode === 'road' && drag.moved > SLOP) game.dragRoad(drag.from, e.type === 'pointerup' ? under(e) : -1);
+    else if (drag && drag.moved <= SLOP && (drag.mode === 'pan' || drag.mode === 'road') && e.type === 'pointerup') {
       const t = under(e);
       game.move(t);
       game.tap(t, e.shiftKey);
-    } else if (drag?.mode === 'turn' && drag.moved <= 5) game.back();
+    } else if (drag?.mode === 'turn' && drag.moved <= SLOP) game.back();
     drag = null;
   };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
   el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') game.move(-1); });
   el.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); }, { passive: false });
+
+  // dragging a building out of the menu: the press starts on a card, so follow it on the window
+  const over = (e: PointerEvent) => {
+    const y = e.clientY - (e.pointerType === 'touch' ? LIFT : 0);
+    return document.elementFromPoint(e.clientX, y) === el ? view.pick(e.clientX, y) : -1;
+  };
+  addEventListener('pointermove', (e) => {
+    const c = game.carry;
+    if (!c || c.pointer !== e.pointerId) return;
+    if (!c.live) {
+      if (Math.hypot(e.clientX - c.x, e.clientY - c.y) <= SLOP * 2) return;
+      c.live = true;
+      game.setTool({ kind: 'build', type: c.type });
+    }
+    game.move(over(e));
+  });
+  const release = (e: PointerEvent) => {
+    if (game.carry?.pointer !== e.pointerId) return;
+    game.drop(e.type === 'pointerup' ? over(e) : -1, e.shiftKey);
+    // the click that follows arrives before this runs
+    setTimeout(() => { game.dropped = false; });
+  };
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
 
   const keys: Record<string, () => void> = {
     Space: () => game.togglePause(),

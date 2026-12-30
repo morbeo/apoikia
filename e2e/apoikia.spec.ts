@@ -83,3 +83,51 @@ test('turn the guide off, then start a sandbox and build at once', async ({ page
   await page.getByRole('button', { name: 'Add 50 of everything' }).click();
   await page.screenshot({ path: 'test-results/sandbox.png' });
 });
+
+test('drag a building out of the menu, by mouse and by touch, and drag a road', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto('/?seed=3');
+  await expect(page.getByRole('button', { name: 'Build', exact: true })).toBeVisible();
+  await page.waitForTimeout(3000);
+  const count = (type: string) => page.evaluate((t) => window.apoikia.colony.buildings.filter((b) => b.type === t).length, type);
+  const card = async (name: RegExp) => {
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    const box = (await page.getByRole('button', { name }).boundingBox())!;
+    return { x: box.x + 40, y: box.y + 20 };
+  };
+
+  const to = await spot(page, 4, 2);
+  const mill = await card(/^Panel press/);
+  await page.mouse.move(mill.x, mill.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y - 40, { steps: 4 });
+  await page.screenshot({ path: 'test-results/drag.png' });
+  await page.mouse.move(to.x, to.y);
+  await page.mouse.up();
+  expect(await count('mill')).toBe(1);
+  await expect(page.locator('.sheet')).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  const there = await spot(page, -7, 2);
+  const nursery = await card(/^Stalk nursery/);
+  const touch = await context.newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) =>
+    touch.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+  await send('touchStart', nursery);
+  // the building floats above the finger
+  for (const k of [0.3, 0.6, 1]) await send('touchMove', { x: nursery.x + (there.x - nursery.x) * k, y: nursery.y + (there.y + 56 - nursery.y) * k });
+  await send('touchEnd');
+  await expect.poll(() => count('nursery')).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('KeyR');
+  const before = await page.evaluate(() => Object.keys(window.apoikia.colony.s.segs).length);
+  const a = await spot(page, -3, 5), b = await spot(page, 1, 6);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => Object.keys(window.apoikia.colony.s.segs).length)).toBeGreaterThan(before);
+  await context.close();
+});
