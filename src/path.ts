@@ -1,4 +1,4 @@
-import { N, TILES, neighbours, tx, tz } from './terrain';
+import { N, TILES, at, neighbours, tx, tz } from './terrain';
 
 /** A* over the tile grid. `cost(from, to)` returns Infinity for a forbidden step and at least 1 otherwise. */
 export function findPath(from: number, to: number, cost: (a: number, b: number) => number): number[] | null {
@@ -62,10 +62,17 @@ export function findPath(from: number, to: number, cost: (a: number, b: number) 
 
 /** tiles of a size×size footprint whose north-west corner is `t`, or null off the map */
 export function footprint(t: number, size: number): number[] | null {
-  if (t < 0 || tx(t) + size > N || tz(t) + size >= N) return null;
+  if (t < 0 || tx(t) + size > N || tz(t) + size > N) return null;
   const out: number[] = [];
   for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) out.push(t + z * N + x);
   return out;
 }
-/** the tile in front of (south of) a building, where its post stands */
-export const doorOf = (t: number, size: number) => t + size * N + (size >> 1);
+/** quarter turns counter-clockwise seen from above; the door faces south, east, north, west */
+export type Rot = 0 | 1 | 2 | 3;
+/** the tile in front of a building's door, where its post stands; -1 off the map */
+export function doorOf(t: number, size: number, rot: Rot = 0): number {
+  const near = size >> 1, far = size - 1 - near;
+  const x = tx(t) + [near, size, far, -1][rot];
+  const z = tz(t) + [size, far, -1, near][rot];
+  return at(x, z);
+}

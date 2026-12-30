@@ -21,16 +21,18 @@ test('build with a road, set priorities, terraform and come back to the save', a
 
   await page.getByRole('button', { name: 'Build', exact: true }).click();
   await page.getByRole('button', { name: /^Panel press/ }).click();
+  await page.keyboard.press('KeyR');
   const at = await spot(page, 3, 1);
   await page.mouse.move(at.x, at.y);
   await page.mouse.click(at.x, at.y);
   await expect(page.locator('.panel h2')).toHaveText('Panel press');
+  await page.getByRole('button', { name: 'Rotate' }).click();
   await page.getByRole('button', { name: 'High', exact: true }).click();
   expect(await page.evaluate(() => {
     const c = window.apoikia.colony;
     const b = c.buildings.find((x) => x.type === 'mill')!;
-    return [c.connected(b), b.prio];
-  })).toEqual([true, 2]);
+    return [c.connected(b), b.prio, b.rot];
+  })).toEqual([true, 2, 2]);
   await page.screenshot({ path: 'test-results/build.png' });
 
   await page.keyboard.press('Digit3');

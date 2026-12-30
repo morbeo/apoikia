@@ -1,3 +1,4 @@
+import { BIOMES } from './biomes';
 import { Mat } from './defs';
 import { N, at } from './terrain';
 import { FACES, quad, tint, type MeshData } from './voxel';
@@ -6,10 +7,9 @@ import { FACES, quad, tint, type MeshData } from './voxel';
 export const LEVEL = 0.5;
 export const CHUNK = 12;
 
-type Columns = { h: number[]; base: number[]; mat: Mat[]; life: number[] };
+type Columns = { h: number[]; base: number[]; mat: Mat[]; life: number[]; biome: number[] };
 
-const TOP: Record<Mat, number> = { [Mat.Void]: 0, [Mat.Regolith]: 0xf0c9a0, [Mat.Rock]: 0xa79fc4, [Mat.Ice]: 0xd3f3fb };
-const MOSS = [0x7ad3a4, 0x6cc99c, 0x86dbae];
+const ICE = 0xc4effb;
 const STRATA = [0xd99a7c, 0xc98876, 0xb97a80, 0xa06f8b, 0x86658f, 0x6f5c8a];
 /** repeatable per-block shade, so the ground isn't flat colour */
 const grain = (x: number, y: number, z: number) => 0.95 + (((Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177)) >>> 8) % 100) / 1000;
@@ -24,7 +24,11 @@ export function chunkMesh(s: Columns, cx: number, cz: number): MeshData {
       const h = s.h[t];
       if (h <= 0) continue;
       const base = s.base[t];
-      const crust = s.life[t] ? MOSS[(x * 7 + z * 13) % 3] : TOP[s.mat[t]];
+      const bio = BIOMES[s.biome[t]];
+      const mat = s.mat[t];
+      const hard = mat === Mat.Ice ? ICE : bio.rock;
+      const shade = (x * 7 + z * 13 + ((x * z) >> 2)) % 3;
+      const crust = s.life[t] ? bio.moss[shade] : mat === Mat.Regolith ? bio.ground[shade] : hard;
       const o = (y: number) => [x - N / 2, y * LEVEL, z - N / 2];
       const size = [1, LEVEL, 1];
       quad(m, 2, o(h - 1), size, (i) => {
@@ -42,7 +46,7 @@ export function chunkMesh(s: Columns, cx: number, cz: number): MeshData {
         for (let y = base; y < h; y++) {
           if (nh > 0 && y >= nb && y < nh) continue;
           const deep = h - 1 - y;
-          const col = deep === 0 ? crust : s.mat[t] !== Mat.Regolith && deep < 5 ? TOP[s.mat[t]] : STRATA[Math.min(5, Math.max(0, Math.floor((7 - y) / 4)))];
+          const col = deep === 0 ? crust : mat !== Mat.Regolith && deep < 5 ? hard : deep < 3 ? bio.soil : STRATA[Math.min(5, Math.max(0, Math.floor((7 - y) / 4)))];
           quad(m, f, o(y), size, () => tint(col, grain(x, y, z) * (deep === 0 ? 0.97 : 0.93)));
         }
       }

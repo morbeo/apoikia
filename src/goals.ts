@@ -17,7 +17,7 @@ const all = (...types: BType[]) => (c: Colony) => types.reduce((a, t) => a + bui
 
 /** the guided route from landing to the Skygate, one step at a time */
 export const MILESTONES: Milestone[] = [
-  { title: 'Cut the first stalks', build: 'cutter', how: 'Place a Stalk cutter among the teal stalks. Its road to the lander is laid for you.', progress: built('cutter') },
+  { title: 'Cut the first stalks', build: 'cutter', how: 'Place a Stalk cutter among the tall stalks. Its road to the lander is laid for you.', progress: built('cutter') },
   { title: 'Press panels, cut stone', build: 'mill', how: 'A Panel press turns fibre into panels. Put a Quarry by the grey rock.', progress: all('mill', 'quarry') },
   { title: 'Keep the stalks coming', build: 'nursery', how: 'Cutters run out of stalks. A Nursery beside them replants.', progress: built('nursery') },
   { title: 'Water and greens', build: 'icerig', how: 'Ice rig on the pale ice, then a Melter, then a Glasshouse.', progress: all('icerig', 'melter', 'glasshouse') },

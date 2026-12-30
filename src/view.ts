@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { rng } from './rng';
-import { Dep, bdef, type BType, type Good } from './defs';
-import { COLONIST, GOOD_SHAPE, MODELS, PORTER, POST, STALK, VPT, goodColor } from './models';
-import { footprint } from './path';
+import { skyOf } from './biomes';
+import { Dep, Mat, bdef, type BType, type Good } from './defs';
+import { COLONIST, GOOD_SHAPE, MODELS, PORTER, POST, PROPS, STALKS, VPT, goodColor } from './models';
+import { doorOf, footprint, type Rot } from './path';
 import type { Building, Colony, Role } from './sim';
 import { N, TILES, around, neighbours, tx, tz } from './terrain';
 import { CHUNK, LEVEL, chunkMesh } from './terrainMesh';
@@ -13,10 +14,13 @@ const ROLE_COLOR: Record<Role, number> = { hauler: 0xffffff, worker: 0x8fd3ff, b
 
 /** what the pointer is about to do, drawn on the ground */
 export interface Preview {
-  build?: { type: BType; t: number; ok: boolean; radius: number };
+  build?: { type: BType; t: number; rot: Rot; ok: boolean; radius: number };
   road?: { tiles: number[]; ok: boolean };
   tiles?: { list: number[]; color: number };
 }
+
+/** the same 0..1 for a tile every time, to place scenery */
+const scatter = (t: number) => ((Math.imul(t + 1, 2654435761) >>> 9) % 10007) / 10007;
 
 function geometry(m: MeshData): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -77,7 +81,13 @@ export class View {
   private spots = new Map<number, THREE.Vector3>();
   private sun = new THREE.DirectionalLight(0xfff0dc, 2.6);
   private drift = new THREE.Group();
-  private crowd: Record<'stalk' | 'post' | 'road' | 'gem' | 'person' | 'porter' | 'good' | 'plan' | 'edge' | 'puff', Crowd>;
+  private crowd: Record<'post' | 'road' | 'gem' | 'person' | 'porter' | 'good' | 'plan' | 'edge' | 'puff', Crowd>;
+  /** one crowd per biome */
+  private stalks: Crowd[];
+  private props: Crowd[];
+  private skyBands = [0, 1, 2, 3].map(() => new THREE.Color());
+  private planet = new THREE.MeshLambertMaterial();
+  private rings = [0, 1].map(() => new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
   private ghost = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(undefined, this.ghostOk);
   private ring = new THREE.LineLoop(
     new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.cos((i / 48) * Math.PI), 0, Math.sin((i / 48) * Math.PI)))),
@@ -98,11 +108,13 @@ export class View {
     const small = (b: Box[], tiles: number) => geometry(voxelMesh(b, 5, tiles / 5));
     const make = (g: THREE.BufferGeometry, m: THREE.Material, n: number, shadow = true) => new Crowd(this.scene, g, m, n, shadow);
     this.crowd = {
-      stalk: make(small(STALK, 0.75), this.solid, 2600), post: make(small(POST, 0.4), this.solid, 600),
+      post: make(small(POST, 0.4), this.solid, 600),
       road: make(box, this.plain, 3000), gem: make(box, this.plain, 5000),
       person: make(small(COLONIST, 0.36), this.solid, 200), porter: make(small(PORTER, 0.4), this.solid, 600),
       good: make(box, this.plain, 2000), plan: make(box, this.glow, 3000, false), edge: make(box, this.glow, 1500, false), puff: make(box, this.plain, 400, false),
     };
+    this.stalks = STALKS.map((b) => make(small(b, 0.75), this.solid, 2600));
+    this.props = PROPS.map((p) => make(small(p.boxes, 0.8), this.solid, 900));
     this.sky();
     this.scene.add(new THREE.HemisphereLight(0xdfe6ff, 0xe8a9a0, 1.7), this.sun, this.sun.target, this.ghost, this.ring, this.drift);
     this.sun.castShadow = true;
@@ -130,6 +142,11 @@ export class View {
 
   reset(colony: Colony): void {
     this.colony = colony;
+    const sky = skyOf(colony.s.seed);
+    // the sky shader writes screen colours straight out, so skip the linear conversion
+    sky.bands.forEach((c, i) => this.skyBands[i].setHex(c, THREE.LinearSRGBColorSpace));
+    this.planet.color.setHex(sky.planet);
+    sky.rings.forEach((c, i) => this.rings[i].color.setHex(c));
     for (const { mesh } of this.buildings.values()) this.scene.remove(mesh);
     this.buildings.clear();
     this.spots.clear();
@@ -147,14 +164,14 @@ export class View {
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(600, 32, 24),
       new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false,
+        side: THREE.BackSide, depthWrite: false, uniforms: { band: { value: this.skyBands } },
         vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `varying vec3 d;
+        fragmentShader: `varying vec3 d; uniform vec3 band[4];
           void main(){
             float y = d.y + 0.10 * sin(d.x * 4.0 + 1.0) + 0.06 * sin(d.z * 7.0);
-            vec3 c = mix(vec3(0.62, 0.66, 0.93), vec3(0.93, 0.74, 0.86), smoothstep(-0.95, -0.45, y));
-            c = mix(c, vec3(1.0, 0.86, 0.76), smoothstep(-0.5, 0.05, y));
-            c = mix(c, vec3(0.70, 0.76, 0.97), smoothstep(0.05, 0.8, y));
+            vec3 c = mix(band[0], band[1], smoothstep(-0.95, -0.45, y));
+            c = mix(c, band[2], smoothstep(-0.5, 0.05, y));
+            c = mix(c, band[3], smoothstep(0.05, 0.8, y));
             gl_FragColor = vec4(c, 1.0);
           }`,
       }),
@@ -170,9 +187,9 @@ export class View {
     stars.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     this.scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false, transparent: true, opacity: 0.85 })));
     const planet = new THREE.Group();
-    planet.add(new THREE.Mesh(new THREE.SphereGeometry(46, 40, 28), new THREE.MeshLambertMaterial({ color: 0xb9a2ea })));
-    for (const [a, b, c] of [[58, 72, 0xffe0b8], [75, 82, 0xf6a99a]]) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(a, b, 80), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+    planet.add(new THREE.Mesh(new THREE.SphereGeometry(46, 40, 28), this.planet));
+    for (const [a, b, i] of [[58, 72, 0], [75, 82, 1]]) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(a, b, 80), this.rings[i]);
       ring.rotation.x = 1.25;
       planet.add(ring);
     }
@@ -279,14 +296,18 @@ export class View {
 
   private plants(): void {
     const s = this.colony.s;
-    const { stalk, gem, plan, edge } = this.crowd;
-    for (const c of [stalk, gem, plan, edge]) c.begin();
+    const { gem, plan, edge } = this.crowd;
+    const all = [gem, plan, edge, ...this.stalks, ...this.props];
+    for (const c of all) c.begin();
     for (let t = 0; t < TILES; t++) {
       const x = this.x(t), y = this.y(t), z = this.z(t);
       const j = ((t * 7919) % 97) / 97;
       if (s.stalk[t] > 0) {
         const k = 0.25 + s.stalk[t] * (0.85 + j * 0.4);
-        stalk.put(x + (j - 0.5) * 0.3, y, z + (0.5 - j) * 0.3, k, k, k, j * 6);
+        this.stalks[s.biome[t]].put(x + (j - 0.5) * 0.3, y, z + (0.5 - j) * 0.3, k, k, k, j * 6);
+      } else if (s.h[t] > 0 && s.mat[t] === Mat.Regolith && !s.occ[t] && !s.road[t] && !s.post[t] && scatter(t) < PROPS[s.biome[t]].often) {
+        const k = 0.8 + j * 0.45;
+        this.props[s.biome[t]].put(x, y, z, k, k, k, Math.floor(j * 4) * (Math.PI / 2));
       }
       if (!s.occ[t] && s.dep[t] === Dep.Ore) {
         gem.put(x - 0.2, y + 0.1, z + j * 0.4 - 0.2, 0.34, 0.3, 0.34, j * 3, 0xc2592f);
@@ -301,7 +322,7 @@ export class View {
         for (const n of neighbours(t))
           if (!s.terr[n]) edge.put(x + (tx(n) - tx(t)) * 0.46, y + 0.05, z + (tz(n) - tz(t)) * 0.46, n === t + 1 || n === t - 1 ? 0.08 : 0.7, 0.08, n === t + 1 || n === t - 1 ? 0.7 : 0.08);
     }
-    for (const c of [stalk, gem, plan, edge]) c.end();
+    for (const c of all) c.end();
   }
 
   /** one slab per step of a path */
@@ -370,7 +391,7 @@ export class View {
       v.mesh.scale.y = busy ? 1 + Math.sin(now * 7 + b.id) * 0.018 : 1;
       // while the plot is uneven the floor lies on its highest tile
       const h = b.phase === 'level' ? Math.max(...footprint(b.t, bdef(b.type).size)!.map((t) => c.s.h[t])) : b.h;
-      this.place(v.mesh, b.type, b.t, h);
+      this.place(v.mesh, b.type, b.t, h, b.rot);
       if (busy && Math.random() < 0.02) this.smoke(b);
     }
   }
@@ -379,7 +400,8 @@ export class View {
     if (w.kind === 'bloom') for (const t of around(b.t, 4).slice(0, 5)) this.puff(t, 0x8ce8bd, 1, 0.5);
     else if (w.kind === 'craft') this.puff(b.t, 0xffffff, 1, 0.3);
   }
-  private place(mesh: THREE.Object3D, type: BType, t: number, h: number): void {
+  private place(mesh: THREE.Object3D, type: BType, t: number, h: number, rot: Rot): void {
+    mesh.rotation.y = (rot * Math.PI) / 2;
     const half = bdef(type).size / 2;
     mesh.position.set(tx(t) - N / 2 + half, h * LEVEL, tz(t) - N / 2 + half);
   }
@@ -430,10 +452,10 @@ export class View {
     this.ghost.visible = this.ring.visible = !!build;
     if (build) {
       const s = this.colony.s;
-      const door = build.t + bdef(build.type).size * N + (bdef(build.type).size >> 1);
+      const door = doorOf(build.t, bdef(build.type).size, build.rot);
       this.ghost.geometry = this.model(build.type);
       this.ghost.material = build.ok ? this.ghostOk : this.ghostBad;
-      this.place(this.ghost, build.type, build.t, s.h[door] || s.h[build.t]);
+      this.place(this.ghost, build.type, build.t, s.h[door] || s.h[build.t], build.rot);
       this.ring.visible = build.radius > 0;
       this.ring.position.set(this.x(build.t), this.y(build.t) + 0.6, this.z(build.t));
       this.ring.scale.set(build.radius, 1, build.radius);
@@ -443,9 +465,8 @@ export class View {
     const keep = plan.n;
     if (road) this.slabs(plan, road.tiles, 0.5, road.ok ? 0x5fe0a0 : 0xff6a5a, 0.14);
     if (build) {
-      const d = bdef(build.type).size;
-      const door = build.t + d * N + (d >> 1);
-      plan.put(this.x(door), this.y(door) + 0.1, this.z(door), 0.6, 0.1, 0.6, 0, build.ok ? 0x5fe0a0 : 0xff6a5a);
+      const door = doorOf(build.t, bdef(build.type).size, build.rot);
+      if (door >= 0) plan.put(this.x(door), this.y(door) + 0.1, this.z(door), 0.6, 0.1, 0.6, 0, build.ok ? 0x5fe0a0 : 0xff6a5a);
     }
     for (const t of tiles?.list ?? []) plan.put(this.x(t), Math.max(this.y(t), this.shore(t)) + 0.1, this.z(t), 0.92, 0.06, 0.92, 0, tiles!.color);
     plan.end();

@@ -84,7 +84,10 @@ export function bindInput(game: Game, view: View) {
   const keys: Record<string, () => void> = {
     Space: () => game.togglePause(),
     Digit1: () => game.setSpeed(1), Digit2: () => game.setSpeed(2), Digit3: () => game.setSpeed(4),
-    KeyB: () => game.toggleBuild(), KeyR: () => game.pickTool('road'), KeyP: () => game.pickTool('post'),
+    KeyB: () => game.toggleBuild(),
+    // R turns a building in hand, and is the road tool otherwise
+    KeyR: () => { if (game.tool.kind === 'build') game.rotate(); else game.pickTool('road'); },
+    KeyP: () => game.pickTool('post'),
     KeyF: () => game.pickTool('shape'), KeyX: () => game.pickTool('demolish'), KeyT: () => game.toggleTraffic(),
     KeyG: () => game.open('goods'), KeyC: () => game.open('crew'), Escape: () => game.back(),
   };

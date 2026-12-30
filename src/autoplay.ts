@@ -46,11 +46,16 @@ const PLAN: BType[] = [
 export function autoplay(c: Colony, limit: number, log?: (line: string) => void): void {
   const plan = [...PLAN];
   const skip = new Set<number>();
+  /** worked-out mines that already have a successor planned */
+  const replaced = new Set<number>();
   while (!c.s.won && c.s.time < limit) {
     const sites = c.buildings.filter((b) => b.phase !== 'active');
     if (sites.length < 3 && c.s.idle <= 5 && c.population >= c.beds && !sites.some((b) => b.type === 'habitat')) plan.unshift('habitat');
     const bloomers = c.buildings.filter((b) => b.type === 'bloomer');
     if (plan[0] === 'skygate' && c.living < SKYGATE_LIFE && bloomers.every((b) => b.spent)) plan.unshift('bloomer');
+    for (const b of c.buildings) {
+      if (b.spent && !replaced.has(b.id) && (b.type === 'oremine' || b.type === 'crystalmine')) { replaced.add(b.id); plan.unshift(b.type); }
+    }
     const type = plan[0];
     const t = type && sites.length < 3 ? bestSpot(c, type, skip) : -1;
     if (t >= 0) {

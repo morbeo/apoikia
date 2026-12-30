@@ -63,6 +63,41 @@ describe('building', () => {
   });
 });
 
+describe('turning', () => {
+  it('moves door, post and road, keeps every good, and work goes on', () => {
+    const c = colony('cutter', 'quarry', 'mill');
+    c.s.target.panel = 999;
+    c.run(70);
+    const b = find(c, 'mill');
+    const count = () => total(c, 'panel') + c.s.used.panel - c.s.made.panel;
+    const panels = count();
+    for (let i = 0; i < 4; i++) {
+      const rot = b.rot;
+      expect(c.rotate(b)).toBe(true);
+      expect(b.rot).not.toBe(rot);
+      expect(c.s.posts[b.post].door).toBe(b.id);
+      expect(Object.values(c.s.posts).filter((p) => p.door === b.id)).toHaveLength(1);
+      expect(c.connected(b)).toBe(true);
+      c.run(15);
+    }
+    const made = c.s.made.panel;
+    c.run(120);
+    expect(c.s.made.panel).toBeGreaterThan(made);
+    expect(count()).toBe(panels);
+  });
+  it('a site can be turned while it is being built', () => {
+    const c = colony('mill');
+    c.run(8);
+    expect(c.rotate(find(c, 'mill'))).toBe(true);
+    c.run(80);
+    expect(find(c, 'mill').phase).toBe('active');
+  });
+  it('the lander stays as it is', () => {
+    const c = new Colony(3);
+    expect(c.rotate(c.lander)).toBe(false);
+  });
+});
+
 describe('roads', () => {
   it('splits long roads into stretches, and a post removed joins two up again', () => {
     const c = new Colony(3);
@@ -232,6 +267,16 @@ describe('saves and determinism', () => {
     const copy = Colony.load(c.save())!;
     copy.run(60);
     expect(copy.has('cutter')).toBe(true);
+  });
+  it('loads colonies saved before biomes and rotation', () => {
+    const c = colony('cutter');
+    const old = JSON.parse(c.save());
+    delete old.biome;
+    for (const b of Object.values(old.buildings) as { rot?: number }[]) delete b.rot;
+    const copy = Colony.load(JSON.stringify(old))!;
+    copy.run(60);
+    expect(copy.has('cutter')).toBe(true);
+    expect(copy.rotate(find(copy, 'cutter'))).toBe(true);
   });
   it('a meteor leaves ore and hits nothing that was built', () => {
     const c = colony('cutter');

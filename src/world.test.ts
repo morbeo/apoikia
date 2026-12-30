@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { BIOMES, Bio, SKIES, skyOf } from './biomes';
 import { BTYPES, Dep, Mat, bdef } from './defs';
 import { Game, SAVE_KEY, restore } from './game';
-import { MODELS, VPT } from './models';
-import { findPath, footprint } from './path';
+import { MODELS, PROPS, STALKS, VPT } from './models';
+import { doorOf, findPath, footprint, type Rot } from './path';
 import { Colony } from './sim';
 import { CENTER, N, TILES, around, generate, neighbours } from './terrain';
 import { CHUNK, chunkMesh } from './terrainMesh';
@@ -27,7 +28,71 @@ describe('terrain', () => {
   it('the same seed gives the same shard', () => expect(generate(5)).toEqual(generate(5)));
 });
 
+describe('biomes', () => {
+  it('every shard mixes at least four, with a friendly one round the lander', () => {
+    const seen = new Set<number>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const T = generate(seed);
+      const count = new Map<number, number>();
+      T.biome.forEach((b, t) => { if (T.h[t] > 0) count.set(b, (count.get(b) ?? 0) + 1); });
+      expect([...count.values()].filter((n) => n > 60).length, `seed ${seed}`).toBeGreaterThanOrEqual(4);
+      expect(BIOMES[T.biome[CENTER]].home).toBe(true);
+      expect(new Set(around(CENTER, 5).map((t) => T.biome[t])).size).toBe(1);
+      for (const b of count.keys()) seen.add(b);
+    }
+    expect(seen.size).toBe(BIOMES.length);
+  });
+  it('each has its own plant and scenery that fit on a tile', () => {
+    expect(BIOMES).toHaveLength(8);
+    expect(STALKS).toHaveLength(8);
+    expect(PROPS).toHaveLength(8);
+    for (const boxes of [...STALKS, ...PROPS.map((p) => p.boxes)])
+      for (const [x, y, z, w, , d] of boxes) {
+        expect(Math.min(x, y, z)).toBeGreaterThanOrEqual(0);
+        expect(Math.max(x + w, z + d)).toBeLessThanOrEqual(5);
+      }
+    expect(new Set(SKIES.map((_, i) => skyOf(i))).size).toBe(SKIES.length);
+  });
+  it('stalks grow at the pace of their biome, and spores carry moss further', () => {
+    const grown = (bio: number) => {
+      const c = new Colony(3);
+      const t = CENTER + 5 * N;
+      c.s.biome[t] = bio;
+      c.s.stalk[t] = 0.1;
+      c.run(10);
+      return c.s.stalk[t] - 0.1;
+    };
+    expect(grown(Bio.Fen)).toBeCloseTo(grown(Bio.Dunes) * 2);
+    expect(grown(Bio.Frost)).toBeCloseTo(grown(Bio.Dunes) / 2);
+    const moss = (bio: number) => {
+      const c = new Colony(3);
+      c.s.biome.fill(bio);
+      const b = c.place('bloomer', CENTER + 4 * N)!;
+      b.phase = 'active';
+      b.stock = { water: 1 };
+      c.autoConnect(b);
+      // the first spray only
+      for (let i = 0; i < 400 && !c.living; i++) c.step();
+      return c.living;
+    };
+    expect(moss(Bio.Dunes)).toBe(5);
+    expect(moss(Bio.Spore)).toBe(10);
+  });
+  it('the build hint names a boost', () => {
+    const c = new Colony(3);
+    c.s.biome.fill(Bio.Ember);
+    expect(c.advice('smelter', CENTER + 4 * N)).toContain('1.5× faster in the Ember Scar');
+    expect(c.advice('mill', CENTER + 4 * N)).toBeNull();
+  });
+});
+
 describe('paths', () => {
+  it('the door goes round the building, always right beside its wall', () => {
+    const t = 10 * N + 10;
+    expect(([0, 1, 2, 3] as Rot[]).map((r) => doorOf(t, 3, r) - t)).toEqual([3 * N + 1, 3 + N, -N + 1, -1 + N]);
+    expect(([0, 1, 2, 3] as Rot[]).map((r) => doorOf(t, 2, r) - t)).toEqual([2 * N + 1, 2, -N, -1 + N]);
+    expect(doorOf(0, 2, 2)).toBe(-1);
+  });
   it('goes round walls and gives up when shut in', () => {
     const wall = (b: number) => (b % N === 10 && b < 20 * N ? Infinity : 1);
     const p = findPath(5 * N + 5, 5 * N + 15, (_, b) => wall(b))!;
@@ -59,7 +124,7 @@ describe('meshes', () => {
   });
   it('a lone column has a top, a bottom and its sides', () => {
     const blank = () => new Array<number>(TILES).fill(0);
-    const s = { h: blank(), base: blank(), mat: blank() as Mat[], life: blank() };
+    const s = { h: blank(), base: blank(), mat: blank() as Mat[], life: blank(), biome: blank() };
     const t = 5 * N + 5;
     s.h[t] = 3;
     s.mat[t] = Mat.Regolith;
@@ -97,6 +162,25 @@ describe('game', () => {
     expect(g.selected?.type).toBe('mill');
     expect(g.colony.connected(g.selected!)).toBe(true);
     expect(g.tool.kind).toBe('look');
+  });
+  it('turns the building in hand, then the standing one with its road', () => {
+    const g = new Game(new Colony(3));
+    g.setTool({ kind: 'build', type: 'mill' });
+    g.rotate();
+    g.tap(CENTER + 5 * N);
+    const b = g.selected!;
+    expect(b.rot).toBe(1);
+    g.rotate();
+    expect(b.rot).toBe(2);
+    expect(g.colony.connected(b)).toBe(true);
+    g.picked = g.colony.lander.id;
+    g.rotate();
+    expect(g.colony.lander.rot).toBe(0);
+  });
+  it('pointing at the ground names its biome', () => {
+    const g = new Game(new Colony(3));
+    g.move(CENTER + 5 * N);
+    expect(g.hint()?.text).toContain(BIOMES[g.colony.s.biome[CENTER]].name);
   });
   it('lays a road in two taps and removes it', () => {
     const g = new Game(new Colony(3));

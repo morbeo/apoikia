@@ -1,4 +1,5 @@
 import { rng } from './rng';
+import { BIOMES, Bio } from './biomes';
 import { Dep, Mat } from './defs';
 
 export const N = 72;
@@ -50,6 +51,8 @@ export interface Terrain {
   dep: Dep[];
   /** units left in the deposit */
   amt: number[];
+  /** index into BIOMES, set for empty space too so new land fits in */
+  biome: number[];
   /** stalk growth 0..1; 0 = none */
   stalk: number[];
 }
@@ -73,6 +76,30 @@ function noise2(seed: number, scale: number) {
 
 interface Hill { x: number; z: number; r: number; top: number; dep: Dep }
 
+interface Region { x: number; z: number; bio: number }
+
+/** the home biome in the middle and four others round it, one of them twice */
+function regions(r: () => number): Region[] {
+  const homes = BIOMES.flatMap((b, i) => (b.home ? [i] : []));
+  const home = homes[Math.floor(r() * homes.length)];
+  const rest = BIOMES.map((_, i) => i).filter((i) => i !== home);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  const ring = [rest[0], rest[1], rest[2], rest[0], rest[3]];
+  const turn = r() * Math.PI * 2;
+  const c = N >> 1;
+  return [
+    { x: c, z: c, bio: home },
+    ...ring.map((bio, i) => {
+      const a = turn + ((i + (r() - 0.5) * 0.5) / ring.length) * Math.PI * 2;
+      const d = 21 + r() * 5;
+      return { x: c + Math.cos(a) * d, z: c + Math.sin(a) * d, bio };
+    }),
+  ];
+}
+
 /**
  * A floating shard: a ragged island with gentle ground, rock hills and ice fields. The hills
  * are placed, not left to noise, so every seed has stone near the lander and ore and crystal
@@ -84,7 +111,25 @@ export function generate(seed: number): Terrain {
   const roll = noise2(seed + 2, 15);
   const fine = noise2(seed + 3, 4);
   const grove = noise2(seed + 4, 7);
+  const lumps = noise2(seed + 5, 6);
   const c = N >> 1;
+  /** ground relief that gives each biome its own lie of the land */
+  const relief = (bio: number, x: number, z: number): number => {
+    switch (bio) {
+      case Bio.Dunes: return Math.sin((x + z * 0.6 + edge(x, z) * 12) * 0.55) * 1.3;
+      case Bio.Fen: return -1.8 + fine(x, z);
+      case Bio.Glass: return Math.floor(lumps(x, z) * 3) * 2 - 1.5;
+      case Bio.Ember: return (1 - Math.abs(lumps(x, z) - 0.5) * 4) * 2.4;
+      case Bio.Frost: return lumps(x, z) * 4 - 1;
+      case Bio.Spore: return Math.max(0, lumps(x, z) - 0.5) * 7;
+      case Bio.Comb: {
+        // offset blocks of three tiles, like a honeycomb seen from above
+        const row = Math.floor(z / 3);
+        return Math.floor(lumps(Math.floor((x + (row % 2) * 1.5) / 3) * 5, row * 5) * 3) * 2 - 1;
+      }
+      default: return -1;
+    }
+  };
 
   const hills: Hill[] = [];
   const turn = r() * Math.PI * 2;
@@ -97,17 +142,31 @@ export function generate(seed: number): Terrain {
   outer.forEach((dep, i) => hills.push({ ...ring(i + 1, 6, 18 + r() * 5), r: 5 + r() * 1.5, top: 7 + r() * 5, dep }));
   const ice = [ring(2.4, 6, 11), ring(4.5, 6, 21), ring(0.5, 6, 22)];
 
+  const areas = regions(rng(seed + 77));
+
   const T: Terrain = {
     h: new Array(TILES).fill(0), base: new Array(TILES).fill(0), mat: new Array(TILES).fill(Mat.Void),
-    dep: new Array(TILES).fill(Dep.None), amt: new Array(TILES).fill(0), stalk: new Array(TILES).fill(0),
+    dep: new Array(TILES).fill(Dep.None), amt: new Array(TILES).fill(0), stalk: new Array(TILES).fill(0), biome: new Array(TILES).fill(0),
   };
   for (let t = 0; t < TILES; t++) {
     const x = tx(t), z = tz(t);
     const dc = Math.hypot(x - c, z - c);
+    // the nearest region wins, with a ragged border; the landing site holds on to a little more
+    const near = areas.map((a, i) => Math.hypot(x - a.x, z - a.z) + (lumps(x + i * 17, z) - 0.5) * 9 - (i ? 0 : 2));
+    const least = Math.min(...near);
+    const bio = areas[near.indexOf(least)].bio;
+    T.biome[t] = bio;
     const d = dc / (N * 0.5) + (edge(x, z) - 0.5) * 0.5;
     if (d >= 0.88 || x < 2 || z < 2 || x > N - 3 || z > N - 3) continue;
     const calm = Math.min(1, Math.max(0, (dc - 6) / 8)); // flat ground round the lander
-    let h = 6 + calm * (roll(x, z) - 0.45) * 7;
+    // relief fades from one biome into the next instead of stepping
+    let blend = 0, weight = 0;
+    areas.forEach((a, i) => {
+      const w = Math.exp((least - near[i]) / 1.6);
+      blend += w * relief(a.bio, x, z);
+      weight += w;
+    });
+    let h = 6 + calm * ((roll(x, z) - 0.45) * (bio === Bio.Mirror ? 2 : 5) + blend / weight);
     let mat = Mat.Regolith;
     let dep = Dep.None;
     for (const k of hills) {
@@ -125,6 +184,14 @@ export function generate(seed: number): Terrain {
           mat = Mat.Ice;
           dep = Dep.Ice;
         }
+    // a biome's own finds, away from the landing site
+    if (mat === Mat.Regolith && dc > 12) {
+      const f = fine(x + 31, z + 7);
+      if (bio === Bio.Glass && f > 0.8) { mat = Mat.Rock; dep = Dep.Crystal; }
+      else if (bio === Bio.Ember && f > 0.8) { mat = Mat.Rock; dep = Dep.Ore; }
+      else if (bio === Bio.Frost && f > 0.7) { mat = Mat.Ice; dep = Dep.Ice; }
+      else if (bio === Bio.Comb && f > 0.74) { mat = Mat.Rock; dep = Dep.Rock; }
+    }
     T.h[t] = Math.max(2, Math.round(h));
     // + 0 turns -0 into 0, which JSON would do to a saved colony
     T.base[t] = Math.round(1 - Math.pow(0.88 - d, 0.7) * 22 - fine(x, z) * 4) + 0;

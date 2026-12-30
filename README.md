@@ -14,6 +14,11 @@ Play it at https://morbeo.github.io/apoikia/
 - **Terraforming** (`F`): raise, lower or level; diggers carry it out. Lowering gives soil, raising uses it,
   and painting past the edge makes new land. Bloomers turn water into living moss, which speeds up
   glasshouses and stalks and unlocks the Skygate.
+- **Biomes**: eight kinds of country, about five to a shard, each with its own ground, landforms, plants
+  and a trait (faster smelters on an Ember Scar, double moss in a Spore Meadow, and so on). Point at the
+  ground to see it. They are defined in `src/biomes.ts`.
+- **Turning**: `R` or **Rotate** turns a building a quarter while you place it; **Rotate** in its panel
+  turns a standing one and its road follows.
 - Drag to move, right-drag or `Q`/`E` to turn, wheel to zoom, `Space` and `1`–`3` for speed, `B` build,
   `R` road, `P` post, `X` demolish. On touch: one finger moves, two turn and zoom.
 

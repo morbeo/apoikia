@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { BIOMES } from './biomes';
 import { BTYPES, GOODS, GOOD_INFO, bdef, consumersOf, inputsOf, outputOf, type BType, type Consumer, type Good, type Group, type Stock } from './defs';
 import { SPEEDS, type Game } from './game';
 import { MILESTONES } from './goals';
@@ -112,6 +113,7 @@ function Inspector({ game, b }: { game: Game; b: Building }) {
           </div>
           <div class="row">
             {!c.connected(b) && <button class="main" onClick={act(() => { if (!c.autoConnect(b)) game.toast('No way through: level the ground or lead a road yourself', 'warn'); })}>Connect by road</button>}
+            <button onClick={() => game.rotate()} title="Turn it a quarter; its road follows">Rotate</button>
             <button onClick={act(() => (b.paused = !b.paused))}>{b.paused ? 'Resume' : 'Pause'}</button>
             <button class="danger" onClick={act(() => { c.demolish(b.t); game.picked = 0; })} title="Everything in it goes back to the lander">Recycle</button>
           </div>
@@ -203,12 +205,16 @@ function CrewPanel({ game }: { game: Game }) {
 function MenuPanel({ game }: { game: Game }) {
   const [seed, setSeed] = useState('');
   const [sure, setSure] = useState(false);
+  const s = game.colony.s;
+  const lands = [...new Set(s.biome.filter((_, t) => s.h[t] > 0))];
   return (
     <aside class="panel">
       <Close game={game} />
       <h2>Apoikia</h2>
       <p>Shard {game.colony.s.seed}, settled for {clock(game.colony.s.time)}. The colony is saved in this browser every 20 seconds.</p>
       <div class="row"><button onClick={() => { game.save(); game.toast('Saved', 'good'); }}>Save now</button><button onClick={() => game.open('help')}>How to play</button></div>
+      <h3>Biomes on this shard</h3>
+      <ul class="biomes">{lands.map((i) => <li key={i}><i style={{ background: hex(BIOMES[i].ground[0]) }} /><span><b>{BIOMES[i].name}</b><br />{BIOMES[i].trait}</span></li>)}</ul>
       <h3>New shard</h3>
       <label class="field">Number, or leave empty for a random one
         <input id="seed" inputMode="numeric" value={seed} onInput={(e) => setSeed(e.currentTarget.value.replace(/\D/g, '').slice(0, 9))} />
@@ -232,6 +238,8 @@ function HelpPanel({ game }: { game: Game }) {
       <p>Click a building to see what it waits for, or open Crew for the full list. Then raise its priority, change who gets a good, or move that good up the haul order.</p>
       <h3>Shaping the ground</h3>
       <p>Paint with raise, lower or level and diggers follow. Painting past the cliff edge makes new land. Building sites level themselves.</p>
+      <h3>Biomes</h3>
+      <p>Each shard mixes several kinds of country. Point at the ground to see what it is good for: a smelter in an Ember Scar outworks one on the dunes.</p>
       <h3>Controls</h3>
       <dl>
         <dt>Drag</dt><dd>move the view (one finger on touch)</dd>
@@ -240,6 +248,7 @@ function HelpPanel({ game }: { game: Game }) {
         <dt>W A S D, arrows</dt><dd>move the view</dd>
         <dt>Space, 1 2 3</dt><dd>pause, speed</dd>
         <dt>B R P X</dt><dd>build, road, post, demolish</dd>
+        <dt>R while placing</dt><dd>turn the building</dd>
         <dt>F G C T</dt><dd>terraform, goods, crew, traffic</dd>
         <dt>Shift-click</dt><dd>keep placing the same building</dd>
         <dt>Esc</dt><dd>back</dd>
@@ -264,7 +273,7 @@ function Dock({ game }: { game: Game }) {
   const hint = game.hint();
   return (
     <footer class="dock">
-      {hint && <p class={`hint ${hint.ok ? '' : 'bad'}`}>{hint.text}</p>}
+      {hint && <p class={`hint ${hint.quiet ? 'quiet' : hint.ok ? '' : 'bad'}`}>{hint.text}</p>}
       {menu && (
         <div class="sheet">
           <nav>{GROUPS.map((g) => <button key={g} class={g === group ? 'on' : ''} onClick={() => setGroup(g)}>{g}{next && bdef(next).group === g ? <i class="dot" /> : null}</button>)}</nav>
@@ -278,6 +287,7 @@ function Dock({ game }: { game: Game }) {
       {t.kind === 'build' && (
         <div class="options"><b>{bdef(t.type).name}</b>
           <label class="check"><input type="checkbox" checked={game.autoRoad} onChange={(e) => { game.autoRoad = e.currentTarget.checked; game.changed(); }} />Connect by road</label>
+          <button onClick={() => game.rotate()} title="Turn it a quarter (R)">Rotate</button>
         </div>
       )}
       {t.kind === 'shape' && (

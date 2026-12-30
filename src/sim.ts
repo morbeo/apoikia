@@ -3,7 +3,8 @@ import {
   BUILDINGS, Dep, GOODS, GOOD_INFO, Mat, SKYGATE_LIFE, bdef, consumersOf, inputsOf, outputOf,
   type BType, type Consumer, type Good, type Stock,
 } from './defs';
-import { doorOf, findPath, footprint } from './path';
+import { BIOMES } from './biomes';
+import { doorOf, findPath, footprint, type Rot } from './path';
 import { CENTER, N, TILES, around, dist, generate, neighbours, type Terrain } from './terrain';
 
 /** seconds of colony time per step; the sim only ever advances in whole steps */
@@ -36,7 +37,7 @@ export interface Item {
 }
 export type Phase = 'level' | 'supply' | 'active';
 export interface Building {
-  id: number; type: BType; t: number; h: number; post: number; phase: Phase;
+  id: number; type: BType; t: number; rot: Rot; h: number; post: number; phase: Phase;
   stock: Stock;
   /** finished goods waiting for room at the post */
   out: number[];
@@ -116,7 +117,11 @@ export class Colony {
   static load(json: string): Colony | null {
     try {
       const s = JSON.parse(json) as State;
-      return s.v === VERSION && s.h?.length === TILES ? new Colony(s) : null;
+      if (s.v !== VERSION || s.h?.length !== TILES) return null;
+      // colonies from before biomes and rotation
+      s.biome ??= new Array(TILES).fill(0);
+      for (const b of Object.values(s.buildings)) b.rot ??= 0;
+      return new Colony(s);
     } catch {
       return null;
     }
@@ -163,12 +168,12 @@ export class Colony {
   segsAt(post: number): Seg[] { return this.links.get(post) ?? []; }
 
   /** why a building can't stand with its north-west corner at `t`; null = it can */
-  blocked(type: BType, t: number): string | null {
+  blocked(type: BType, t: number, rot: Rot = 0): string | null {
     const s = this.s;
     const d = bdef(type);
     const tiles = footprint(t, d.size);
-    if (!tiles) return 'Off the map';
-    const door = doorOf(t, d.size);
+    const door = tiles ? doorOf(t, d.size, rot) : -1;
+    if (!tiles || door < 0) return 'Off the map';
     if (type === 'skygate' && this.living < SKYGATE_LIFE) return `Needs ${SKYGATE_LIFE} living tiles (now ${this.living})`;
     if (type === 'skygate' && this.buildings.some((b) => b.type === 'skygate')) return 'One Skygate is enough';
     for (const q of [...tiles, door]) {
@@ -187,6 +192,11 @@ export class Colony {
   }
   /** something a new building would find little to do near; a warning, not a refusal */
   advice(type: BType, t: number): string | null {
+    const bio = BIOMES[this.s.biome[t]];
+    const boost = bio.boost[type];
+    return [this.reach(type, t), boost ? `works ${boost}× faster in the ${bio.name}` : null].filter(Boolean).join(', ') || null;
+  }
+  private reach(type: BType, t: number): string | null {
     const w = bdef(type).work;
     if (w.kind === 'gather') {
       const n = around(t, w.radius).filter((q) => this.harvestable(q, w.from)).length;
@@ -254,21 +264,45 @@ export class Colony {
 
   // ----------------------------------------------------------------- commands
 
-  place(type: BType, t: number): Building | null {
-    if (this.blocked(type, t)) return null;
-    const b = this.addBuilding(type, t);
+  place(type: BType, t: number, rot: Rot = 0): Building | null {
+    if (this.blocked(type, t, rot)) return null;
+    const b = this.addBuilding(type, t, rot);
     this.relink();
     return b;
   }
-  private addBuilding(type: BType, t: number): Building {
+  /** turn a standing building to its next side with room for a door, and lead its road there */
+  rotate(b: Building): boolean {
+    const s = this.s;
+    if (b === this.lander) return false;
+    const size = bdef(b.type).size;
+    for (let k = 1; k < 4; k++) {
+      const rot = ((b.rot + k) % 4) as Rot;
+      const door = doorOf(b.t, size, rot);
+      if (!this.roadable(door) || Math.abs(s.h[door] - b.h) > ROAD_CLIMB || s.posts[s.post[door]]?.door) continue;
+      const old = s.posts[b.post];
+      const linked = this.connected(b);
+      const post = this.ensurePost(door);
+      post.door = b.id;
+      old.door = 0;
+      b.rot = rot;
+      b.post = post.id;
+      for (const id of b.out) if (s.items[id]) s.items[id].post = post.id;
+      this.relink();
+      if (linked) this.autoConnect(b);
+      if (!this.segsAt(old.id).length) { this.dropPost(old); this.relink(); }
+      return true;
+    }
+    return false;
+  }
+  private addBuilding(type: BType, t: number, rot: Rot = 0): Building {
     const s = this.s;
     const d = bdef(type);
-    const door = doorOf(t, d.size);
+    const door = doorOf(t, d.size, rot);
     const id = s.nextId++;
     const post = this.ensurePost(door);
     post.door = id;
     const b: Building = {
-      id, type, t, h: s.h[door], post: post.id, phase: 'level', stock: {}, out: [], progress: 0,
+      id, type, t, rot, h: s.h[door], post: post.id, phase: 'level', stock: {}, out: [], progress: 0,
       prio: 1, paused: false, worker: 0, grown: 0, spent: false,
     };
     for (const q of footprint(t, d.size)!) {
@@ -813,6 +847,9 @@ export class Colony {
     return true;
   }
 
+  /** how fast a building works in the biome it stands in */
+  private pace(b: Building): number { return BIOMES[this.s.biome[b.t]].boost[b.type] ?? 1; }
+
   private runWorker(p: Person): void {
     const s = this.s;
     const b = s.buildings[p.job];
@@ -828,12 +865,12 @@ export class Colony {
     }
     if (w.kind !== 'gather' && w.kind !== 'plant') return;
     if (p.st === 'out') {
-      if (this.walk(p, 1.8)) { p.st = 'work'; p.timer = w.time; }
+      if (this.walk(p, 1.8)) { p.st = 'work'; p.timer = w.time / this.pace(b); }
       return;
     }
     p.timer -= STEP;
     if (p.st === 'work') {
-      b.progress = 1 - Math.max(0, p.timer) / w.time;
+      b.progress = 1 - Math.max(0, p.timer * this.pace(b)) / w.time;
       if (p.timer > 0) return;
       if (w.kind === 'plant') {
         if (this.plantable(p.target)) s.stalk[p.target] = 0.05;
@@ -897,7 +934,7 @@ export class Colony {
     }
     if (w.kind === 'bloom' && b.progress === 0) b.spent = !around(b.t, w.radius).some((q) => this.bloomable(q));
     if (b.spent) return;
-    let speed = 1;
+    let speed = this.pace(b);
     if (b.type === 'glasshouse') speed += Math.min(1, around(b.t, 5).reduce((a, q) => a + s.life[q], 0) / 40);
     b.progress += (STEP * speed) / w.time;
     if (b.progress < 1) return;
@@ -905,7 +942,14 @@ export class Colony {
     for (const [g, n] of Object.entries(w.use)) { add(b.stock, g as Good, -n!); s.used[g as Good] += n!; }
     if (w.kind === 'home') { b.grown++; s.idle++; }
     else if (w.kind === 'bloom') {
-      for (const q of around(b.t, w.radius).filter((k) => this.bloomable(k)).slice(0, w.tiles)) { s.life[q] = 1; this.dirty.add(q); }
+      let spray = w.tiles;
+      for (const q of around(b.t, w.radius)) {
+        if (spray <= 0) break;
+        if (!this.bloomable(q)) continue;
+        s.life[q] = 1;
+        this.dirty.add(q);
+        spray -= 1 / BIOMES[s.biome[q]].bloom;
+      }
     } else {
       if (w.mine) {
         const q = this.deposit(b.t, w.mine, w.radius!);
@@ -1007,7 +1051,7 @@ export class Colony {
   private grow(): void {
     const s = this.s;
     for (let t = 0; t < TILES; t++)
-      if (s.stalk[t] > 0 && s.stalk[t] < 1) s.stalk[t] = Math.min(1, s.stalk[t] + (s.life[t] ? 1 / 40 : 1 / 80));
+      if (s.stalk[t] > 0 && s.stalk[t] < 1) s.stalk[t] = Math.min(1, s.stalk[t] + (BIOMES[s.biome[t]].grow * (s.life[t] ? 2 : 1)) / 80);
     if (this.roll() < 0.3) {
       const t = Math.floor(this.roll() * TILES);
       if (s.life[t] && this.plantable(t)) s.stalk[t] = 0.05;

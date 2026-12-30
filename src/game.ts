@@ -1,5 +1,7 @@
+import { BIOMES } from './biomes';
 import { bdef, type BType } from './defs';
 import { MILESTONES, advance } from './goals';
+import type { Rot } from './path';
 import { Colony, STEP, type Brush, type Building } from './sim';
 import { N, around, neighbours } from './terrain';
 import type { Preview, View } from './view';
@@ -25,6 +27,8 @@ export class Game {
   picked = 0;
   speed = 1;
   autoRoad = true;
+  /** which way the next building faces; kept between buildings */
+  rot: Rot = 0;
   hover = -1;
   toasts: Toast[] = [];
   now = 0;
@@ -90,6 +94,17 @@ export class Game {
     if (this.tool.kind === kind) return this.setTool({ kind: 'look' });
     this.setTool(kind === 'road' ? { kind, from: -1 } : kind === 'shape' ? { kind, brush: 'raise', size: 2 } : { kind });
   }
+  /** quarter turn: the building in hand, or the one the inspector shows */
+  rotate(): void {
+    const b = this.selected;
+    if (this.tool.kind === 'build') this.rot = ((this.rot + 1) % 4) as Rot;
+    else if (b && b !== this.colony.lander) {
+      if (!this.colony.rotate(b)) this.toast('No room for its door on another side', 'warn');
+      else if (!this.colony.connected(b)) this.toast('Turned, but its road could not follow', 'warn');
+    }
+    this.refresh();
+    this.changed();
+  }
   toggleTraffic(): void {
     if (this.view) this.view.traffic = !this.view.traffic;
     this.colony.version++;
@@ -125,9 +140,9 @@ export class Game {
       if (this.picked) this.panel = 'none';
     } else if (tool.kind === 'build') {
       const spot = this.anchor(tool.type, t);
-      const why = c.blocked(tool.type, spot);
+      const why = c.blocked(tool.type, spot, this.rot);
       if (why) return this.toast(why, 'warn');
-      const b = c.place(tool.type, spot)!;
+      const b = c.place(tool.type, spot, this.rot)!;
       const from = c.s.posts[b.post].t;
       if (this.autoRoad && c.autoConnect(b)) { if (!again) { this.setTool({ kind: 'look' }); this.picked = b.id; } }
       else {
@@ -173,12 +188,16 @@ export class Game {
     this.changed();
   }
   /** text beside the pointer */
-  hint(): { text: string; ok: boolean } | null {
+  hint(): { text: string; ok: boolean; quiet?: boolean } | null {
     const c = this.colony, t = this.hover, tool = this.tool;
     if (t < 0) return null;
+    if (tool.kind === 'look') {
+      const bio = BIOMES[c.s.biome[t]];
+      return c.s.h[t] > 0 ? { text: `${bio.name}: ${bio.trait}`, ok: true, quiet: true } : null;
+    }
     if (tool.kind === 'build') {
       const spot = this.anchor(tool.type, t);
-      const why = c.blocked(tool.type, spot);
+      const why = c.blocked(tool.type, spot, this.rot);
       const tip = why ?? c.advice(tool.type, spot);
       return tip ? { text: tip, ok: !why } : null;
     }
@@ -192,7 +211,7 @@ export class Game {
     if (t >= 0 && tool.kind === 'build') {
       const spot = this.anchor(tool.type, t);
       const w = bdef(tool.type).work;
-      p.build = { type: tool.type, t: spot, ok: !c.blocked(tool.type, spot), radius: bdef(tool.type).claims ?? ('radius' in w ? w.radius ?? 0 : 0) };
+      p.build = { type: tool.type, t: spot, rot: this.rot, ok: !c.blocked(tool.type, spot, this.rot), radius: bdef(tool.type).claims ?? ('radius' in w ? w.radius ?? 0 : 0) };
     } else if (tool.kind === 'road' && tool.from >= 0) {
       const path = t >= 0 ? c.planRoad(tool.from, t) : null;
       p.road = path ? { tiles: path, ok: true } : undefined;

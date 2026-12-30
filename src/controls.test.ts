@@ -128,6 +128,14 @@ describe('keys', () => {
     s.key('KeyB');
     expect(opened).toBe(1);
   });
+  it('R turns a building in hand and picks the road tool otherwise', () => {
+    s.game.setTool({ kind: 'build', type: 'mill' });
+    s.key('KeyR');
+    expect([s.game.tool.kind, s.game.rot]).toEqual(['build', 1]);
+    s.key('Escape');
+    s.key('KeyR');
+    expect(s.game.tool.kind).toBe('road');
+  });
   it('stay out of the way of typing, buttons and browser shortcuts', () => {
     s.key('KeyR', { target: new FakeInput() });
     s.key('KeyR', { ctrlKey: true });

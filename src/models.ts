@@ -46,7 +46,44 @@ export const MODELS: Record<BType, Box[]> = {
 
 export const COLONIST: Box[] = [[1, 0, 1, 1, 2, 2, D], [3, 0, 1, 1, 2, 2, D], [1, 2, 1, 3, 3, 2, W], [0, 2, 1, 1, 2, 2, W], [4, 2, 1, 1, 2, 2, W], [1, 5, 0, 3, 3, 3, W], [1, 6, 3, 3, 1, 1, D]];
 export const PORTER: Box[] = [[0, 0, 0, 1, 2, 5, D], [4, 0, 0, 1, 2, 5, D], [1, 1, 0, 3, 2, 5, Y], [0, 2, 0, 5, 1, 5, Y], [2, 3, 4, 1, 2, 1, D], [1, 5, 4, 3, 1, 1, G]];
-export const STALK: Box[] = [[2, 0, 2, 1, 9, 1, 0x3f7f78], [1, 5, 1, 3, 2, 3, T], [0, 7, 1, 5, 2, 3, T], [1, 7, 0, 3, 2, 5, T], [1, 9, 1, 3, 1, 3, 0x57c9a8], [2, 10, 2, 1, 2, 1, Y]];
+/** what grows and gets cut, by biome: Dunes, Fen, Glass, Ember, Frost, Spore, Comb, Mirror */
+export const STALKS: Box[][] = [
+  // lantern stalk
+  [[2, 0, 2, 1, 9, 1, 0x3f7f78], [1, 5, 1, 3, 2, 3, T], [0, 7, 1, 5, 2, 3, T], [1, 7, 0, 3, 2, 5, T], [1, 9, 1, 3, 1, 3, 0x57c9a8], [2, 10, 2, 1, 2, 1, Y]],
+  // tall glowcap with a small one at its foot
+  [[2, 0, 2, 1, 8, 1, 0xe9e4d4], [0, 8, 1, 5, 1, 3, 0x7a5fd0], [1, 8, 0, 3, 1, 5, 0x7a5fd0], [1, 9, 1, 3, 1, 3, 0x9a80ea], [1, 7, 1, 3, 1, 3, 0x8ff0e0], [4, 0, 4, 1, 3, 1, 0xe9e4d4], [3, 3, 3, 2, 1, 2, 0x9a80ea]],
+  // fan of glass blades
+  [[2, 0, 2, 1, 10, 1, 0x6fcfb8], [1, 1, 2, 1, 7, 1, 0x8fe0cb], [3, 1, 2, 1, 8, 1, 0x8fe0cb], [0, 3, 2, 1, 5, 1, 0xb5efe0], [4, 3, 2, 1, 5, 1, 0xb5efe0], [2, 10, 2, 1, 2, 1, 0xffffff]],
+  // coiled ember fern
+  [[2, 0, 2, 1, 5, 1, 0x6b3a55], [2, 5, 2, 3, 1, 1, 0x8a4560], [4, 6, 2, 1, 3, 1, 0x8a4560], [1, 8, 2, 3, 1, 1, 0xa8506a], [1, 7, 2, 1, 1, 1, 0xa8506a], [2, 7, 2, 1, 1, 1, 0xffb03a], [1, 2, 1, 3, 1, 3, 0xe8703f]],
+  // stacked frost cone
+  [[2, 0, 2, 1, 2, 1, 0x6f7fb8], [0, 2, 0, 5, 1, 5, 0x5f9fd0], [1, 4, 1, 3, 1, 3, 0x7fb8e2], [0, 3, 1, 5, 1, 3, 0xf6fbff], [2, 3, 2, 1, 7, 1, 0x7fb8e2], [1, 6, 1, 3, 1, 3, 0xf6fbff], [2, 10, 2, 1, 1, 1, 0xf6fbff]],
+  // puffball on a thread
+  [[2, 0, 2, 1, 6, 1, 0xb0558a], [1, 6, 0, 3, 3, 5, 0xffe3ec], [0, 6, 1, 5, 3, 3, 0xffe3ec], [1, 5, 1, 3, 5, 3, 0xfff4f7], [1, 10, 2, 1, 1, 1, 0xe2508a], [3, 9, 3, 1, 2, 1, 0xe2508a], [0, 2, 2, 2, 1, 1, 0x8fcf6a]],
+  // comb pod: a column of cells
+  [[1, 0, 1, 3, 9, 3, 0x9a6a2c], [0, 2, 1, 5, 2, 3, 0xe89a2e], [1, 2, 0, 3, 2, 5, 0xe89a2e], [0, 6, 1, 5, 2, 3, 0xffc94d], [1, 6, 0, 3, 2, 5, 0xffc94d], [2, 9, 2, 1, 2, 1, 0x4f9a52]],
+  // branching mirror coral
+  [[2, 0, 2, 1, 5, 1, 0xf0708c], [0, 4, 2, 5, 1, 1, 0xf0708c], [0, 5, 2, 1, 4, 1, 0xf58fa4], [4, 5, 2, 1, 3, 1, 0xf58fa4], [2, 4, 0, 1, 1, 5, 0xf0708c], [2, 5, 0, 1, 2, 1, 0xf58fa4], [2, 5, 4, 1, 5, 1, 0xf58fa4], [0, 9, 2, 1, 1, 1, 0xfff0c0], [2, 10, 4, 1, 1, 1, 0xfff0c0], [4, 8, 2, 1, 1, 1, 0xfff0c0]],
+];
+/** scenery nobody harvests, in the same order, and the share of open tiles it stands on */
+export const PROPS: { boxes: Box[]; often: number }[] = [
+  // ribs of something long buried
+  { often: 0.02, boxes: [[0, 0, 0, 1, 4, 1, W], [4, 0, 0, 1, 4, 1, W], [1, 4, 0, 3, 1, 1, W], [0, 0, 2, 1, 5, 1, W], [4, 0, 2, 1, 5, 1, W], [1, 5, 2, 3, 1, 1, W], [0, 0, 4, 1, 3, 1, W], [4, 0, 4, 1, 3, 1, W], [1, 3, 4, 3, 1, 1, W]] },
+  // pool with lily pads
+  { often: 0.09, boxes: [[0, 0, 0, 5, 1, 5, 0x4fc0cf], [1, 1, 1, 2, 1, 1, 0x7a5fd0], [3, 1, 3, 1, 1, 1, 0x8ff0e0]] },
+  // leaning pane
+  { often: 0.06, boxes: [[1, 0, 1, 1, 5, 3, 0xb9ecff], [2, 2, 1, 1, 5, 2, 0xd9f6ff], [3, 0, 3, 1, 2, 1, 0xb9ecff]] },
+  // vent with a hot heart
+  { often: 0.07, boxes: [[0, 0, 0, 5, 1, 5, 0x7a4258], [1, 1, 1, 3, 1, 3, 0x7a4258], [2, 1, 2, 1, 2, 1, 0xffa23a], [4, 1, 2, 1, 1, 1, 0xff7a3a]] },
+  // frozen spray
+  { often: 0.05, boxes: [[1, 0, 2, 1, 4, 1, 0xbfe6ff], [2, 0, 1, 1, 6, 1, 0xe6f6ff], [3, 0, 3, 1, 3, 1, 0xbfe6ff], [2, 0, 3, 1, 2, 1, 0xe6f6ff]] },
+  // spotted buttons
+  { often: 0.08, boxes: [[0, 0, 1, 2, 2, 2, 0xe2508a], [0, 2, 1, 1, 1, 1, W], [3, 0, 3, 2, 1, 2, 0xff8fb4], [3, 0, 0, 1, 3, 1, 0xe2508a], [3, 3, 0, 1, 1, 1, W]] },
+  // open cell, honey inside
+  { often: 0.05, boxes: [[0, 0, 0, 5, 2, 5, 0xb87a34], [1, 1, 1, 3, 1, 3, 0xffb52e]] },
+  // balanced slabs
+  { often: 0.03, boxes: [[1, 0, 1, 3, 1, 3, 0x8f86c0], [0, 1, 1, 4, 1, 3, 0xb3a8dd], [2, 2, 1, 2, 2, 2, 0x8f86c0], [1, 4, 0, 4, 1, 4, 0xf3eeff]] },
+];
 export const POST: Box[] = [[0, 0, 0, 5, 1, 5, W], [2, 1, 2, 1, 6, 1, D], [1, 7, 1, 3, 2, 3, Y], [1, 9, 1, 3, 1, 3, C]];
 
 /** goods are blocks in the good's colour; the proportions tell them apart */
