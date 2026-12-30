@@ -19,6 +19,10 @@ Play it at https://morbeo.github.io/apoikia/
   ground to see it. They are defined in `src/biomes.ts`.
 - **Turning**: `R` or **Rotate** turns a building a quarter while you place it; **Rotate** in its panel
   turns a standing one and its road follows.
+- **Sandbox**: tick it in the menu before landing on a new shard. Building and digging are free and
+  instant, all land is yours and there are no meteors; the Goods panel can add goods to haul.
+- **Guide**: goals, tips and explanations can be turned off on the goal card or in the menu. The choice
+  is remembered. Reasons why something can't be built always show.
 - Drag to move, right-drag or `Q`/`E` to turn, wheel to zoom, `Space` and `1`–`3` for speed, `B` build,
   `R` road, `P` post, `X` demolish. On touch: one finger moves, two turn and zoom.
 

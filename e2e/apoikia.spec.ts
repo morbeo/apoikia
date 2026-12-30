@@ -56,3 +56,30 @@ test('build with a road, set priorities, terraform and come back to the save', a
   await expect.poll(() => page.evaluate(() => window.apoikia?.colony.has('mill'))).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('turn the guide off, then start a sandbox and build at once', async ({ page }) => {
+  await page.goto('/?seed=3');
+  await page.getByRole('button', { name: 'Turn guide off' }).click();
+  await expect(page.locator('.goal')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Build', exact: true })).toBeVisible();
+  await expect(page.locator('.goal')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByLabel(/^Sandbox/).check();
+  await page.screenshot({ path: 'test-results/menu.png' });
+  await page.locator('#seed').fill('7');
+  await page.getByRole('button', { name: 'Land on a new shard' }).click();
+  await page.getByRole('button', { name: 'Leave this colony' }).click();
+  await expect(page.locator('.stats')).toContainText('Sandbox');
+  await page.waitForTimeout(3000);
+
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await page.getByRole('button', { name: /^Panel press/ }).click();
+  const at = await spot(page, 3, 1);
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(() => page.evaluate(() => window.apoikia.colony.has('mill'))).toBe(true);
+  await page.keyboard.press('KeyG');
+  await page.getByRole('button', { name: 'Add 50 of everything' }).click();
+  await page.screenshot({ path: 'test-results/sandbox.png' });
+});

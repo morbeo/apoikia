@@ -20,7 +20,7 @@ export function App({ game }: { game: Game }) {
   return (
     <>
       <TopBar game={game} />
-      <Milestone game={game} />
+      {(game.guided || (game.guide && game.colony.s.won)) && <Milestone game={game} />}
       <Toasts game={game} />
       {game.selected && <Inspector game={game} b={game.selected} />}
       {game.panel === 'goods' && <GoodsPanel game={game} />}
@@ -40,8 +40,9 @@ function TopBar({ game }: { game: Game }) {
         {GOODS.map((g) => <span key={g} title={GOOD_INFO[g].name}><Chip g={g} /><b>{c.stored(g)}</b><small>{GOOD_INFO[g].name}</small></span>)}
       </button>
       <button class="stats" onClick={() => game.open('crew')} title="Crew (C)">
-        <span><b>{c.s.idle}</b><small>free of {c.population}</small></span>
-        <span><b>{c.s.soil}</b><small>soil</small></span>
+        {c.s.sandbox
+          ? <span><b>Sandbox</b><small>all free</small></span>
+          : <><span><b>{c.s.idle}</b><small>free of {c.population}</small></span><span><b>{c.s.soil}</b><small>soil</small></span></>}
         <span><b>{c.living}</b><small>living</small></span>
       </button>
       <div class="speed" role="group" aria-label="Speed">
@@ -64,7 +65,7 @@ function Milestone({ game }: { game: Game }) {
       <h2>{m.title}</h2>
       {!small && <p>{m.how}</p>}
       <div class="bar"><i style={{ width: `${Math.min(1, m.progress(game.colony)) * 100}%` }} /></div>
-      {!small && <small>Step {game.colony.s.milestone + 1} of {MILESTONES.length}</small>}
+      {!small && <small>Step {game.colony.s.milestone + 1} of {MILESTONES.length} <button class="link" onClick={() => { game.setGuide(false); game.toast('Guide off. Turn it back on in the menu'); }}>Turn guide off</button></small>}
     </section>
   );
 }
@@ -96,7 +97,7 @@ function Inspector({ game, b }: { game: Game; b: Building }) {
       <h2>{d.name}</h2>
       <p class={`status ${st.ok ? 'ok' : 'bad'}`}>{st.text}</p>
       {!store && <div class="bar"><i style={{ width: `${b.progress * 100}%` }} /></div>}
-      <p>{d.hint}</p>
+      {game.guide && <p>{d.hint}</p>}
       {Object.keys(want).length > 0 && (
         <ul class="needs">
           {Object.entries(want).map(([g, n]) => <li key={g}><Chip g={g as Good} />{GOOD_INFO[g as Good].name}<b>{b.stock[g as Good] ?? 0}{site ? ` / ${n}` : ''}</b></li>)}
@@ -138,7 +139,8 @@ function GoodsPanel({ game }: { game: Game }) {
     <aside class="panel wide">
       <Close game={game} />
       <h2>Goods</h2>
-      <p>Porters pick up from the top of this list first. Makers rest once stores hold the target. Open a good to choose who gets it.</p>
+      {game.colony.s.sandbox && <button class="main" onClick={() => { game.colony.supply(50); game.changed(); }}>Add 50 of everything</button>}
+      {game.guide && <p>Porters pick up from the top of this list first. Makers rest once stores hold the target. Open a good to choose who gets it.</p>}
       <ol class="order">
         {s.order.map((g, i) => (
           <li key={g} class={open === g ? 'open' : ''}>
@@ -191,7 +193,7 @@ function CrewPanel({ game }: { game: Game }) {
       <h2>Crew</h2>
       <p>{c.population} colonists, {c.beds} beds. {count('worker')} at workplaces, {count('builder')} building, {count('digger')} digging. {count('hauler')} porter machines run the roads.</p>
       <div class="shares">{slider('builders', 8, 'Most builders')}{slider('diggers', 10, 'Most diggers')}</div>
-      <p><b>{s.soil}</b> soil in store. Lowering ground gives soil; raising it uses soil, and new land over the edge takes 3.</p>
+      {!s.sandbox && <p><b>{s.soil}</b> soil in store.{game.guide && ' Lowering ground gives soil; raising it uses soil, and new land over the edge takes 3.'}</p>}
       <h3>{stuck.length ? 'Held up' : 'Nothing is held up'}</h3>
       <ul class="stuck">
         {stuck.map((b) => (
@@ -205,6 +207,7 @@ function CrewPanel({ game }: { game: Game }) {
 function MenuPanel({ game }: { game: Game }) {
   const [seed, setSeed] = useState('');
   const [sure, setSure] = useState(false);
+  const [sandbox, setSandbox] = useState(game.colony.s.sandbox);
   const s = game.colony.s;
   const lands = [...new Set(s.biome.filter((_, t) => s.h[t] > 0))];
   return (
@@ -213,14 +216,16 @@ function MenuPanel({ game }: { game: Game }) {
       <h2>Apoikia</h2>
       <p>Shard {game.colony.s.seed}, settled for {clock(game.colony.s.time)}. The colony is saved in this browser every 20 seconds.</p>
       <div class="row"><button onClick={() => { game.save(); game.toast('Saved', 'good'); }}>Save now</button><button onClick={() => game.open('help')}>How to play</button></div>
+      <label class="check"><input type="checkbox" checked={game.guide} onChange={(e) => game.setGuide(e.currentTarget.checked)} />Guide: goals, tips and explanations</label>
       <h3>Biomes on this shard</h3>
       <ul class="biomes">{lands.map((i) => <li key={i}><i style={{ background: hex(BIOMES[i].ground[0]) }} /><span><b>{BIOMES[i].name}</b><br />{BIOMES[i].trait}</span></li>)}</ul>
       <h3>New shard</h3>
       <label class="field">Number, or leave empty for a random one
         <input id="seed" inputMode="numeric" value={seed} onInput={(e) => setSeed(e.currentTarget.value.replace(/\D/g, '').slice(0, 9))} />
       </label>
+      <label class="check"><input type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.currentTarget.checked)} /><span>Sandbox<br /><small>Everything is free and instant, all land is yours, no meteors</small></span></label>
       {sure
-        ? <div class="row"><button class="danger" onClick={() => game.restart(seed ? Number(seed) : 1 + Math.floor(Math.random() * 99999))}>Leave this colony</button><button onClick={() => setSure(false)}>Stay</button></div>
+        ? <div class="row"><button class="danger" onClick={() => game.restart(seed ? Number(seed) : 1 + Math.floor(Math.random() * 99999), sandbox)}>Leave this colony</button><button onClick={() => setSure(false)}>Stay</button></div>
         : <button class="main" onClick={() => setSure(true)}>Land on a new shard</button>}
     </aside>
   );
@@ -238,6 +243,8 @@ function HelpPanel({ game }: { game: Game }) {
       <p>Click a building to see what it waits for, or open Crew for the full list. Then raise its priority, change who gets a good, or move that good up the haul order.</p>
       <h3>Shaping the ground</h3>
       <p>Paint with raise, lower or level and diggers follow. Painting past the cliff edge makes new land. Building sites level themselves.</p>
+      <h3>Sandbox</h3>
+      <p>To build without limits, open the menu, tick Sandbox and land on a new shard. Goods still travel by road, and the Goods panel can add more.</p>
       <h3>Biomes</h3>
       <p>Each shard mixes several kinds of country. Point at the ground to see what it is good for: a smelter in an Ember Scar outworks one on the dunes.</p>
       <h3>Controls</h3>
@@ -266,7 +273,7 @@ function Dock({ game }: { game: Game }) {
   const t = game.tool;
   const [menu, setMenu] = useState(false);
   const [group, setGroup] = useState<Group>('Materials');
-  const next = game.milestone?.build;
+  const next = game.guided ? game.milestone?.build : undefined;
   game.toggleBuild = () => { if (!menu && next) setGroup(bdef(next).group); setMenu(!menu); game.setTool({ kind: 'look' }); };
   const pick = (type: BType) => { game.setTool({ kind: 'build', type }); setMenu(false); };
   const tool = (label: string, key: string, on: boolean, f: () => void) => <button class={on ? 'on' : ''} title={`${label} (${key})`} onClick={() => { setMenu(false); f(); }}>{label}</button>;
@@ -279,7 +286,7 @@ function Dock({ game }: { game: Game }) {
           <nav>{GROUPS.map((g) => <button key={g} class={g === group ? 'on' : ''} onClick={() => setGroup(g)}>{g}{next && bdef(next).group === g ? <i class="dot" /> : null}</button>)}</nav>
           <div class="cards">
             {BTYPES.filter((b) => b !== 'lander' && bdef(b).group === group).map((b) => (
-              <button key={b} class={b === next ? 'next' : ''} onClick={() => pick(b)}><b>{bdef(b).name}</b><span>{bdef(b).hint}</span><Cost stock={bdef(b).cost} /></button>
+              <button key={b} class={b === next ? 'next' : ''} onClick={() => pick(b)}><b>{bdef(b).name}</b>{game.guide && <span>{bdef(b).hint}</span>}{!game.colony.s.sandbox && <Cost stock={bdef(b).cost} />}</button>
             ))}
           </div>
         </div>

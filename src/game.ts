@@ -17,6 +17,8 @@ export type Panel = 'none' | 'goods' | 'crew' | 'menu' | 'help';
 export interface Toast { id: number; text: string; kind: 'info' | 'good' | 'warn' | 'meteor'; t: number; until: number }
 
 export const SAVE_KEY = 'apoikia.save';
+/** the player's own settings, kept apart from the colony so they outlast it */
+export const PREFS_KEY = 'apoikia.prefs';
 export const SPEEDS = [0, 1, 2, 4];
 
 /** the player's side of the game: tools, selection, clock and saves. No DOM, so it can be tested. */
@@ -29,6 +31,8 @@ export class Game {
   autoRoad = true;
   /** which way the next building faces; kept between buildings */
   rot: Rot = 0;
+  /** goals, tips and explanations; off for players who know the game */
+  guide = true;
   hover = -1;
   toasts: Toast[] = [];
   now = 0;
@@ -45,7 +49,9 @@ export class Game {
   private level = 0;
   private painted = new Set<number>();
 
-  constructor(public colony: Colony, private store: Pick<Storage, 'getItem' | 'setItem'> | null = null) {}
+  constructor(public colony: Colony, private store: Pick<Storage, 'getItem' | 'setItem'> | null = null) {
+    try { this.guide = JSON.parse(store?.getItem(PREFS_KEY) ?? '{}').guide !== false; } catch { /* unreadable: keep the defaults */ }
+  }
 
   /** advance the clock by `dt` real seconds */
   update(dt: number): void {
@@ -53,7 +59,7 @@ export class Game {
     const c = this.colony;
     this.lag = Math.min(0.5, this.lag + dt * this.speed);
     while (this.lag >= STEP) { this.lag -= STEP; c.step(); }
-    for (const m of advance(c)) this.toast(`Done: ${m.title}`, 'good');
+    for (const m of advance(c)) if (this.guided) this.toast(`Done: ${m.title}`, 'good');
     for (const e of c.events.splice(0)) {
       this.toast(e.text, e.kind, e.t);
       if (e.kind === 'meteor') this.view?.puff(e.t, 0xff9a3d, 70, 3);
@@ -65,8 +71,15 @@ export class Game {
     this.lastSave = this.now;
     try { this.store?.setItem(SAVE_KEY, this.colony.save()); } catch { /* storage full or blocked: play on unsaved */ }
   }
-  restart(seed: number): void {
-    this.colony = new Colony(seed);
+  setGuide(on: boolean): void {
+    this.guide = on;
+    try { this.store?.setItem(PREFS_KEY, JSON.stringify({ guide: on })); } catch { /* storage blocked: lasts until reload */ }
+    this.changed();
+  }
+  /** goals lead to the Skygate, which means nothing in a sandbox */
+  get guided(): boolean { return this.guide && !this.colony.s.sandbox; }
+  restart(seed: number, sandbox = false): void {
+    this.colony = new Colony(seed, sandbox);
     this.view?.reset(this.colony);
     this.picked = 0;
     this.panel = 'none';
@@ -192,16 +205,17 @@ export class Game {
     const c = this.colony, t = this.hover, tool = this.tool;
     if (t < 0) return null;
     if (tool.kind === 'look') {
+      if (!this.guide) return null;
       const bio = BIOMES[c.s.biome[t]];
       return c.s.h[t] > 0 ? { text: `${bio.name}: ${bio.trait}`, ok: true, quiet: true } : null;
     }
     if (tool.kind === 'build') {
       const spot = this.anchor(tool.type, t);
       const why = c.blocked(tool.type, spot, this.rot);
-      const tip = why ?? c.advice(tool.type, spot);
+      const tip = why ?? (this.guide ? c.advice(tool.type, spot) : null);
       return tip ? { text: tip, ok: !why } : null;
     }
-    if (tool.kind === 'road') return { text: tool.from < 0 ? 'Click where the road starts' : 'Click where it ends', ok: true };
+    if (tool.kind === 'road') return !this.guide ? null : { text: tool.from < 0 ? 'Click where the road starts' : 'Click where it ends', ok: true };
     if (tool.kind === 'shape' && !this.brushTiles(t).length) return { text: 'Only free ground in your territory', ok: false };
     return null;
   }

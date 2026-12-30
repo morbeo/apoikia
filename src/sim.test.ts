@@ -250,6 +250,46 @@ describe('terraforming', () => {
   });
 });
 
+describe('sandbox', () => {
+  it('builds and digs at once, for free, anywhere', () => {
+    const c = new Colony(3, true);
+    const t = CENTER + 4 * N;
+    const stock = { ...c.lander.stock };
+    const b = c.place('smelter', t)!;
+    expect(b.phase).toBe('active');
+    expect(footprint(t, 3)!.every((q) => c.s.h[q] === b.h)).toBe(true);
+    expect(c.lander.stock).toEqual(stock);
+    const p = CENTER + 4 * N - 6;
+    const h = c.s.h[p];
+    c.shape([p], 'raise');
+    c.shape([p], 'raise');
+    expect(c.s.h[p]).toBe(h + 2);
+    expect([c.s.soil, c.s.goals]).toEqual([30, {}]);
+    expect(c.blocked('skygate', CENTER + 8 * N)).toBeNull();
+    const far = c.s.h.findIndex((x) => x > 0);
+    expect(c.s.terr[far]).toBe(1);
+    c.demolish(t);
+    expect(c.lander.stock).toEqual(stock);
+  });
+  it('still hauls goods, staffs every workplace and drops no meteors', () => {
+    const c = new Colony(3, true);
+    for (const type of ['cutter', 'mill', 'quarry'] as BType[]) c.autoConnect(c.place(type, bestSpot(c, type))!);
+    c.supply(50);
+    expect(c.stored('ore')).toBe(50);
+    c.s.target.panel = 999;
+    c.s.nextMeteor = 0;
+    c.run(60);
+    expect(c.s.made.panel).toBeGreaterThan(0);
+    expect(c.events.some((e) => e.kind === 'meteor')).toBe(false);
+    expect(Colony.load(c.save())!.s.sandbox).toBe(true);
+  });
+  it('normal colonies get no free goods', () => {
+    const c = new Colony(3);
+    c.supply(50);
+    expect(c.stored('ore')).toBe(0);
+  });
+});
+
 describe('saves and determinism', () => {
   it('a loaded colony carries on exactly like the original', () => {
     const c = colony('cutter', 'quarry', 'mill');
@@ -272,6 +312,7 @@ describe('saves and determinism', () => {
     const c = colony('cutter');
     const old = JSON.parse(c.save());
     delete old.biome;
+    delete old.sandbox;
     for (const b of Object.values(old.buildings) as { rot?: number }[]) delete b.rot;
     const copy = Colony.load(JSON.stringify(old))!;
     copy.run(60);

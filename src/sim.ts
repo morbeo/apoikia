@@ -13,6 +13,8 @@ export const POST_CAP = 8;
 const START_BEDS = 20;
 /** colonists kept back from workplaces, so there is always someone to build with */
 const RESERVE = 4;
+/** colonists in sandbox mode: more than anyone can employ */
+const CROWD = 500;
 const INPUT_CAP = 4;
 const MAX_H = 26;
 const POST_GAP = 6;
@@ -87,6 +89,8 @@ export interface State extends Terrain {
   /** when the last jam warning went out */
   jamSaid: number;
   milestone: number; won: boolean;
+  /** free instant building and digging, all land open, no meteors */
+  sandbox: boolean;
 }
 
 const zeroes = () => Object.fromEntries(GOODS.map((g) => [g, 0])) as Record<Good, number>;
@@ -106,9 +110,9 @@ export class Colony {
   private dists = new Map<number, Map<number, number>>();
   private tick = 0;
 
-  constructor(seedOrState: number | State) {
+  constructor(seedOrState: number | State, sandbox = false) {
     if (typeof seedOrState === 'number') {
-      this.s = fresh(seedOrState);
+      this.s = fresh(seedOrState, sandbox);
       this.found();
     } else this.s = seedOrState;
     this.relink();
@@ -118,7 +122,8 @@ export class Colony {
     try {
       const s = JSON.parse(json) as State;
       if (s.v !== VERSION || s.h?.length !== TILES) return null;
-      // colonies from before biomes and rotation
+      // colonies from before biomes, rotation and sandbox mode
+      s.sandbox ??= false;
       s.biome ??= new Array(TILES).fill(0);
       for (const b of Object.values(s.buildings)) b.rot ??= 0;
       return new Colony(s);
@@ -148,7 +153,7 @@ export class Colony {
   get people(): Person[] { return Object.values(this.s.people); }
   get population(): number { return this.s.idle + this.people.filter((p) => !p.porter).length; }
   get beds(): number {
-    let n = START_BEDS;
+    let n = this.s.sandbox ? CROWD : START_BEDS;
     for (const b of this.buildings) {
       const w = bdef(b.type).work;
       if (w.kind === 'home' && b.phase === 'active') n += w.beds;
@@ -174,7 +179,7 @@ export class Colony {
     const tiles = footprint(t, d.size);
     const door = tiles ? doorOf(t, d.size, rot) : -1;
     if (!tiles || door < 0) return 'Off the map';
-    if (type === 'skygate' && this.living < SKYGATE_LIFE) return `Needs ${SKYGATE_LIFE} living tiles (now ${this.living})`;
+    if (type === 'skygate' && !this.s.sandbox && this.living < SKYGATE_LIFE) return `Needs ${SKYGATE_LIFE} living tiles (now ${this.living})`;
     if (type === 'skygate' && this.buildings.some((b) => b.type === 'skygate')) return 'One Skygate is enough';
     for (const q of [...tiles, door]) {
       if (s.h[q] <= 0) return 'Needs solid ground';
@@ -267,6 +272,10 @@ export class Colony {
   place(type: BType, t: number, rot: Rot = 0): Building | null {
     if (this.blocked(type, t, rot)) return null;
     const b = this.addBuilding(type, t, rot);
+    if (this.s.sandbox) {
+      for (const q of footprint(t, bdef(type).size)!) this.s.h[q] = b.h;
+      this.finish(b);
+    }
     this.relink();
     return b;
   }
@@ -474,7 +483,7 @@ export class Colony {
     const s = this.s;
     for (const q of footprint(b.t, bdef(b.type).size)!) { s.occ[q] = 0; this.dirty.add(q); }
     // everything is recycled, so a bad layout never ruins a colony
-    const back = b.phase === 'active' ? bdef(b.type).cost : {};
+    const back = b.phase === 'active' && !this.s.sandbox ? bdef(b.type).cost : {};
     for (const bag of [back, b.stock]) for (const [g, n] of Object.entries(bag)) add(this.lander.stock, g as Good, n!);
     for (const id of b.out) this.salvage(s.items[id]);
     s.posts[b.post].door = 0;
@@ -485,6 +494,11 @@ export class Colony {
     if (!it) return;
     add(this.lander.stock, it.g, 1);
     delete this.s.items[it.id];
+  }
+
+  /** sandbox: put `n` of every good into the lander */
+  supply(n: number): void {
+    if (this.s.sandbox) for (const g of GOODS) add(this.lander.stock, g, n);
   }
 
   shapeable(t: number): boolean {
@@ -507,7 +521,10 @@ export class Colony {
       }
       to = Math.min(MAX_H, Math.max(s.h[t] === 0 ? 0 : 1, to));
       if (to === s.h[t]) delete s.goals[t];
-      else s.goals[t] = to;
+      else {
+        s.goals[t] = to;
+        if (s.sandbox) while (this.dig(t));
+      }
       n++;
     }
     return n;
@@ -573,7 +590,7 @@ export class Colony {
     for (const it of Object.values(s.items)) it.age += STEP;
     for (const b of this.buildings) this.runBuilding(b);
     for (const p of this.people) this.runPerson(p);
-    if (s.time >= s.nextMeteor) this.meteor();
+    if (!s.sandbox && s.time >= s.nextMeteor) this.meteor();
   }
   run(seconds: number): void { for (let i = Math.round(seconds / STEP); i > 0; i--) this.step(); }
 
@@ -972,7 +989,7 @@ export class Colony {
   }
   private claim(): void {
     const s = this.s;
-    s.terr.fill(0);
+    s.terr.fill(s.sandbox ? 1 : 0);
     for (const b of this.buildings) {
       const r = b.phase === 'active' ? bdef(b.type).claims : 0;
       if (r) for (const q of around(b.t + N + 1, r)) s.terr[q] = 1;
@@ -1026,8 +1043,9 @@ export class Colony {
   private dig(t: number): boolean {
     const s = this.s;
     const b = s.buildings[s.occ[t]];
-    const free = b?.phase === 'level';
-    const to = free ? b.h : s.goals[t];
+    const site = b?.phase === 'level';
+    const free = site || s.sandbox;
+    const to = site ? b.h : s.goals[t];
     if (to === undefined || to === s.h[t]) { delete s.goals[t]; return false; }
     const fresh = s.h[t] === 0;
     const up = to > s.h[t];
@@ -1079,7 +1097,7 @@ export class Colony {
   }
 }
 
-function fresh(seed: number): State {
+function fresh(seed: number, sandbox: boolean): State {
   const blank = () => new Array<number>(TILES).fill(0);
   const share: Record<string, number> = {};
   for (const g of GOODS) for (const c of consumersOf(g)) share[shareKey(g, c)] = 5;
@@ -1088,10 +1106,10 @@ function fresh(seed: number): State {
     v: VERSION, seed, time: 0, rolls: 0, nextId: 1,
     life: blank(), terr: blank(), occ: blank(), road: blank(), post: blank(),
     goals: {}, soil: 30, posts: {}, segs: {}, items: {}, buildings: {}, people: {},
-    idle: START_BEDS, builders: 3, diggers: 4,
+    idle: sandbox ? CROWD : START_BEDS, builders: 3, diggers: 4,
     order: ['tool', 'alloy', 'panel', 'stone', 'greens', 'water', 'fibre', 'ice', 'ore', 'crystal'],
     share,
     target: Object.fromEntries(GOODS.map((g) => [g, 30])) as Record<Good, number>,
-    made: zeroes(), used: zeroes(), nextMeteor: 240, jamSaid: -90, milestone: 0, won: false,
+    made: zeroes(), used: zeroes(), nextMeteor: 240, jamSaid: -90, milestone: 0, won: false, sandbox,
   };
 }

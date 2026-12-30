@@ -213,6 +213,29 @@ describe('game', () => {
     g.paintStart(t);
     expect(g.colony.s.goals[t]).toBeUndefined();
   });
+  it('the guide can be turned off for good, but refusals still explain themselves', () => {
+    const s = store();
+    const g = new Game(new Colony(3), s);
+    expect(g.guided).toBe(true);
+    g.setGuide(false);
+    g.move(CENTER + 5 * N);
+    expect(g.hint()).toBeNull();
+    g.tap(g.colony.lander.t);
+    expect(g.selected).toBe(g.colony.lander);
+    g.pickTool('road');
+    expect(g.hint()).toBeNull();
+    g.setTool({ kind: 'build', type: 'mill' });
+    g.move(g.colony.lander.t);
+    expect(g.hint()).toEqual({ text: 'Something stands here', ok: false });
+    expect(new Game(new Colony(4), s).guide).toBe(false);
+  });
+  it('a sandbox is chosen with the shard and has no goals', () => {
+    const g = new Game(new Colony(3));
+    g.restart(5, true);
+    expect([g.colony.s.sandbox, g.guide, g.guided]).toEqual([true, true, false]);
+    g.restart(5);
+    expect(g.colony.s.sandbox).toBe(false);
+  });
   it('saves by itself, restores, and starts afresh', () => {
     const s = store();
     const g = new Game(new Colony(3), s);
