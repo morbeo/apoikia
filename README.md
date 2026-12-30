@@ -1,1 +1,31 @@
-# apoikia
+# Apoikia
+
+A voxel colony and logistics game in the browser: settle a shard of land floating in space. You never steer
+anyone; you place buildings, lay roads, set priorities and reshape the ground, and colonists and porter
+machines do the rest. Ten goals lead from the first stalk cutter to opening the Skygate. The colony is
+saved in the browser. `?seed=42` lands on that shard.
+
+- **Roads**: each stretch between two posts has one porter carrying one good at a time; a busy one gets
+  a second. More posts and second routes move more. **Traffic** (`T`) colours roads by queue.
+- **Priorities**: low/normal/high per building; in **Goods** (`G`) the haul order, a store target per good
+  and a 0–10 share per consumer (0 = never). **Crew** (`C`) sets builders and diggers and lists what is held up.
+- **Terraforming** (`F`): raise, lower or level; diggers carry it out. Lowering gives soil, raising uses it,
+  and painting past the edge makes new land. Bloomers turn water into living moss, which speeds up
+  glasshouses and stalks and unlocks the Skygate.
+- Drag to move, right-drag or `Q`/`E` to turn, wheel to zoom, `Space` and `1`–`3` for speed, `B` build,
+  `R` road, `P` post, `X` demolish. On touch: one finger moves, two turn and zoom.
+
+## Develop
+
+```sh
+npm install
+npm run dev          # http://localhost:5173
+npm test             # unit tests, including full scripted games
+npm run lint
+npm run test:e2e     # browser test (first run: npx playwright install chromium)
+npm run build        # static build in dist/, works under any path
+```
+
+`src/sim.ts` is a deterministic simulation with no DOM or three.js; `defs.ts`
+holds every recipe and cost; `autoplay.ts` is a scripted player that the tests use to check that seeds
+can be won after a balance change.
