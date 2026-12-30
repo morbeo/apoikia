@@ -5,6 +5,8 @@ anyone; you place buildings, lay roads, set priorities and reshape the ground, a
 machines do the rest. Ten goals lead from the first stalk cutter to opening the Skygate. The colony is
 saved in the browser. `?seed=42` lands on that shard.
 
+Play it at https://morbeo.github.io/apoikia/
+
 - **Roads**: each stretch between two posts has one porter carrying one good at a time; a busy one gets
   a second. More posts and second routes move more. **Traffic** (`T`) colours roads by queue.
 - **Priorities**: low/normal/high per building; in **Goods** (`G`) the haul order, a store target per good
@@ -25,6 +27,8 @@ npm run lint
 npm run test:e2e     # browser test (first run: npx playwright install chromium)
 npm run build        # static build in dist/, works under any path
 ```
+
+Every push to `master` runs lint and tests, then deploys to GitHub Pages.
 
 `src/sim.ts` is a deterministic simulation with no DOM or three.js; `defs.ts`
 holds every recipe and cost; `autoplay.ts` is a scripted player that the tests use to check that seeds
