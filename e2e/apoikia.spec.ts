@@ -163,3 +163,16 @@ for (const [name, width, height] of [['upright', 360, 640], ['sideways', 740, 36
     expect((await layout()).out).toEqual([]);
     await context.close();
   });
+
+test('without WebGL it says why and leaves the save alone', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('apoikia.save', 'kept');
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('needs WebGL');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeInViewport();
+  await page.screenshot({ path: 'test-results/noview.png' });
+  expect(await page.evaluate(() => localStorage.getItem('apoikia.save'))).toBe('kept');
+});

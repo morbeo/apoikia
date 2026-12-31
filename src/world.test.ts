@@ -213,6 +213,12 @@ describe('game', () => {
     g.paintStart(t);
     expect(g.colony.s.goals[t]).toBeUndefined();
   });
+  it('a biome that changes how moss or stalks grow says so', () => {
+    for (const b of BIOMES) {
+      if (b.bloom !== 1) expect(b.trait, b.name).toMatch(/moss|bloomers/);
+      if (b.grow !== 1) expect(b.trait, b.name).toMatch(/stalks/);
+    }
+  });
   it('the guide can be turned off for good, but refusals still explain themselves', () => {
     const s = store();
     const g = new Game(new Colony(3), s);

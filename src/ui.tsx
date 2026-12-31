@@ -334,3 +334,15 @@ function Dock({ game }: { game: Game }) {
     </footer>
   );
 }
+
+/** shown instead of the game when the browser can't draw the shard */
+export function NoView() {
+  return (
+    <div class="noview" role="alert">
+      <h2>Apoikia can't draw its 3D view</h2>
+      <p>It needs WebGL, which is off or not supported in this browser. Turn on hardware acceleration in the browser's settings, update the browser, or try another one.</p>
+      <p>Any colony saved here is safe.</p>
+      <button class="main" onClick={() => location.reload()}>Try again</button>
+    </div>
+  );
+}

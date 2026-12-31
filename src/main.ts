@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { bindInput } from './controls';
 import { Game, restore } from './game';
-import { App } from './ui';
+import { App, NoView } from './ui';
 import { View } from './view';
 
 const store = (() => { try { return localStorage; } catch { return null; } })();
@@ -11,7 +11,13 @@ const host = document.getElementById('scene')!;
 const ui = document.getElementById('ui')!;
 
 const game = new Game(colony, store);
-game.view = new View(colony, host);
+try {
+  game.view = new View(colony, host);
+} catch (e) {
+  // most often no WebGL; stopping here also leaves the saved colony alone
+  render(h(NoView, null), ui);
+  throw e;
+}
 const draw = () => render(h(App, { game }), ui);
 let stale = true;
 game.changed = () => { stale = true; };

@@ -122,6 +122,8 @@ dd { margin: 0; }
   .goal, .toasts, .panel { top: 130px; }
   .panel { max-height: calc(100% - 215px); }
 }
+.noview { position: absolute; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); height: fit-content; max-height: calc(100% - 32px); overflow: auto; box-sizing: border-box; display: grid; gap: 10px; padding: 20px; border-radius: 14px; background: #fff8ef; pointer-events: auto; }
+
 /* phones, upright or sideways: one slim strip above, one row of icons below, the map between */
 @media (max-width: 640px), (max-height: 520px) {
   #ui { font-size: 13px; line-height: 1.3; }
