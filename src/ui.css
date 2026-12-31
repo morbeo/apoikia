@@ -3,7 +3,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #f7d9d0; color: var(--ink); font: 15px/1.4 ui-rounded, 'SF Pro Rounded', 'Nunito', 'Segoe UI', system-ui, sans-serif; }
 #scene { position: fixed; inset: 0; }
 #scene canvas { display: block; touch-action: none; }
-#ui { position: fixed; inset: 0; pointer-events: none; }
+/* clear of notches and rounded corners; the scene still fills the screen */
+#ui { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); pointer-events: none; }
 #ui button, #ui input, #ui .panel, #ui .goal, #ui .sheet, #ui .options, #ui .tools, #ui .top > * { pointer-events: auto; }
 button { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: 10px; min-height: 36px; padding: 4px 12px; cursor: pointer; }
 button:hover { border-color: var(--ink); }
@@ -42,6 +43,8 @@ b { font-variant-numeric: tabular-nums; }
 .goal.won { background: var(--sun); }
 .link { border: 0; background: none; padding: 0 4px; min-height: 0; text-decoration: underline; font-size: 13px; color: var(--soft); }
 .check small { display: block; line-height: 1.25; }
+.cycle, .short, .tools svg { display: none; }
+#ui .tools svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .bar { height: 8px; border-radius: 4px; background: #ecdfe9; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--teal); border-radius: 4px; transition: width 0.25s; }
 
@@ -119,16 +122,73 @@ dd { margin: 0; }
   .goal, .toasts, .panel { top: 130px; }
   .panel { max-height: calc(100% - 215px); }
 }
-@media (max-width: 640px) {
-  .top .stats { gap: 9px; }
-  .top .speed button { padding: 4px; min-width: 32px; }
-  .goal { width: calc(100% - 20px); }
-  .panel, .panel.wide { left: 10px; right: 10px; width: auto; top: auto; bottom: 78px; max-height: 56%; }
-  .cards { grid-template-columns: 1fr 1fr; }
-  .cards span:not(.cost):not(.cost span) { display: none; }
-  .tools { justify-content: flex-start; }
-  .tools button { padding: 4px 9px; }
+/* phones, upright or sideways: one slim strip above, one row of icons below, the map between */
+@media (max-width: 640px), (max-height: 520px) {
+  #ui { font-size: 13px; line-height: 1.3; }
+  #ui button { border-radius: 8px; min-height: 34px; padding: 2px 9px; }
+  .chip { zoom: 0.8; }
+  h2 { font-size: 15px; }
+  h3 { font-size: 13px; margin-top: 6px; }
+
+  .top { inset: 5px 5px auto; gap: 4px; flex-wrap: nowrap; }
+  .top > * { min-height: 34px; padding: 0 8px; gap: 9px; border-radius: 10px; box-shadow: none; }
+  .top .goods { order: 0; flex: 1 1 0; }
+  .top .goods span { display: flex; gap: 3px; flex: none; }
+  .top .goods small, .top .goods .none, .top .stats > span + span { display: none; }
+  .top .stats span { display: flex; align-items: baseline; gap: 3px; }
+  .top .stats small { font-size: 11px; }
+  .top .stats { margin: 0; }
+  .top .speed { margin: 0; padding: 0; gap: 0; }
+  .top .speed button { display: none; border: 0; background: none; min-width: 34px; padding: 0; font-weight: 700; color: var(--ink); }
+  .top .speed .cycle, .top .speed .menu { display: block; }
+
+  .goal { left: 5px; top: 44px; width: min(270px, calc(100% - 10px)); padding: 8px 10px; gap: 4px; border-radius: 10px; box-shadow: none; }
+  .goal.small { width: auto; max-width: 230px; padding: 5px 10px 6px; }
+  .goal.small h2 { font-size: 13px; padding-right: 20px; }
+  .goal.small .bar { height: 4px; }
+  /* the whole folded goal opens it */
+  #ui .goal.small .fold { inset: 0; width: 100%; padding: 0 9px 4px; text-align: right; }
+  #ui .goal .fold { top: 2px; right: 2px; }
+  #ui .link { min-height: 28px; }
+
+  .toasts { top: 84px; max-width: calc(100% - 20px); gap: 4px; }
+  .toasts button { box-shadow: none; }
+
+  .dock { bottom: 5px; width: calc(100% - 10px); gap: 5px; }
+  .dock > div { border-radius: 10px; padding: 3px; box-shadow: none; }
+  .tools { width: min(100%, 400px); gap: 2px; }
+  #ui .tools button { flex: 1 1 0; min-width: 0; min-height: 44px; display: grid; justify-items: center; align-content: center; gap: 1px; padding: 0; font-size: 10.5px; line-height: 1.1; border-color: transparent; }
+  .tools svg { display: block; }
+  .options > b { padding: 0 4px; }
+  .options { gap: 2px; }
+  #ui .options button { flex: 0 1 auto; padding: 2px 5px; min-width: 28px; font-size: 12.5px; }
+  .options .gap { width: 2px; }
+  .check { padding: 2px 4px; }
+  .hint { padding: 3px 9px; font-size: 12px; }
+
+  .sheet { width: min(100%, 520px); }
+  .sheet > p { display: none; }
+  .sheet nav { padding-bottom: 3px; gap: 2px; }
+  #ui .sheet nav button { flex: 1 0 auto; border-color: transparent; padding: 2px 7px; }
+  .sheet .long { display: none; }
+  .sheet .short { display: inline; }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 3px; }
+  #ui .cards button { padding: 5px 8px; gap: 2px; min-height: 46px; align-content: center; }
+  .cards button > span:not(.cost) { display: none; }
+  .cost { gap: 6px; font-size: 12px; }
+
+  .panel, .panel.wide { left: 5px; right: 5px; width: auto; top: auto; bottom: 62px; max-height: 46%; padding: 9px 10px; gap: 6px; border-radius: 10px; box-shadow: 0 -2px 12px #3b355822; }
+  .panel .close { right: 3px; top: 2px; }
+  .panel .about { display: none; }
+  .needs { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .needs li { gap: 4px; }
+  .needs b { margin: 0; }
+  .order { gap: 2px; }
+  .shares { gap: 2px; padding: 2px; }
+}
+/* sideways there is room beside the map, not under it */
+@media (max-height: 520px) and (min-width: 641px) {
+  .panel, .panel.wide { left: auto; top: 44px; bottom: auto; width: 290px; max-height: calc(100% - 104px); }
+  .toasts { top: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
-/* too short to show every card: swiping scrolls the list, and tapping still places */
-@media (max-height: 520px) { .cards button { touch-action: auto; } }

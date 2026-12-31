@@ -14,6 +14,20 @@ const Cost = ({ stock }: { stock: Stock }) => (
   </span>
 );
 const GROUPS: Group[] = ['Materials', 'Water & food', 'Mining', 'Colony', 'Terraforming'];
+/** shorter names for the tabs on a phone */
+const SHORT: Partial<Record<Group, string>> = { 'Water & food': 'Food', Terraforming: 'Life' };
+/** phones, upright or sideways; the same query is in ui.css */
+const phone = () => matchMedia('(max-width: 640px), (max-height: 520px)').matches;
+/** line icons for the dock on a phone, on a 24-unit grid */
+const ICONS = {
+  Build: 'M4 20V10l8-6 8 6v10zM10 20v-6h4v6',
+  Road: 'M8 20 10 4M16 20 14 4M12 5v3M12 11v3M12 17v3',
+  Post: 'M12 21V9M8 21h8M8 3h8v6H8z',
+  Terraform: 'M3 20h18M5 20v-5h5v-5h5v10M19 4v7M16 7l3-3 3 3',
+  Demolish: 'M5 5l14 14M19 5 5 19',
+  Traffic: 'M5 20v-6M12 20V9M19 20V4',
+};
+const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export function App({ game }: { game: Game }) {
@@ -37,7 +51,7 @@ function TopBar({ game }: { game: Game }) {
   return (
     <header class="top">
       <button class="goods" onClick={() => game.open('goods')} title="Goods: haul order, sharing and targets (G)" aria-label="Goods and priorities">
-        {GOODS.map((g) => <span key={g} title={GOOD_INFO[g].name}><Chip g={g} /><b>{c.stored(g)}</b><small>{GOOD_INFO[g].name}</small></span>)}
+        {GOODS.map((g) => <span key={g} class={c.stored(g) ? '' : 'none'} title={GOOD_INFO[g].name}><Chip g={g} /><b>{c.stored(g)}</b><small>{GOOD_INFO[g].name}</small></span>)}
       </button>
       <button class="stats" onClick={() => game.open('crew')} title="Crew (C)">
         {c.s.sandbox
@@ -49,7 +63,8 @@ function TopBar({ game }: { game: Game }) {
         {SPEEDS.map((n) => (
           <button key={n} class={game.speed === n ? 'on' : ''} onClick={() => game.setSpeed(n)} aria-label={n ? `Speed ${n}` : 'Pause'} title={n ? `Speed ${n}×` : 'Pause (Space)'}>{n ? `${n}×` : 'II'}</button>
         ))}
-        <button onClick={() => game.open('menu')} aria-label="Menu" title="Menu">≡</button>
+        <button class="cycle" onClick={() => game.setSpeed(SPEEDS[(SPEEDS.indexOf(game.speed) + 1) % SPEEDS.length])} aria-label="Change speed">{game.speed ? `${game.speed}×` : 'II'}</button>
+        <button class="menu" onClick={() => game.open('menu')} aria-label="Menu" title="Menu">≡</button>
       </div>
     </header>
   );
@@ -57,7 +72,7 @@ function TopBar({ game }: { game: Game }) {
 
 function Milestone({ game }: { game: Game }) {
   const m = game.milestone;
-  const [small, setSmall] = useState(false);
+  const [small, setSmall] = useState(phone);
   if (!m) return <section class="goal won"><h2>The Skygate is open</h2><p>Apoikia is linked to other worlds after {clock(game.colony.s.time)}. Keep building, or land on a new shard from the menu.</p></section>;
   return (
     <section class={`goal${small ? ' small' : ''}`}>
@@ -97,7 +112,7 @@ function Inspector({ game, b }: { game: Game; b: Building }) {
       <h2>{d.name}</h2>
       <p class={`status ${st.ok ? 'ok' : 'bad'}`}>{st.text}</p>
       {!store && <div class="bar"><i style={{ width: `${b.progress * 100}%` }} /></div>}
-      {game.guide && <p>{d.hint}</p>}
+      {game.guide && <p class="about">{d.hint}</p>}
       {Object.keys(want).length > 0 && (
         <ul class="needs">
           {Object.entries(want).map(([g, n]) => <li key={g}><Chip g={g as Good} />{GOOD_INFO[g as Good].name}<b>{b.stock[g as Good] ?? 0}{site ? ` / ${n}` : ''}</b></li>)}
@@ -140,7 +155,7 @@ function GoodsPanel({ game }: { game: Game }) {
       <Close game={game} />
       <h2>Goods</h2>
       {game.colony.s.sandbox && <button class="main" onClick={() => { game.colony.supply(50); game.changed(); }}>Add 50 of everything</button>}
-      {game.guide && <p>Porters pick up from the top of this list first. Makers rest once stores hold the target. Open a good to choose who gets it.</p>}
+      {game.guide && <p class="about">Porters pick up from the top of this list first. Makers rest once stores hold the target. Open a good to choose who gets it.</p>}
       <ol class="order">
         {s.order.map((g, i) => (
           <li key={g} class={open === g ? 'open' : ''}>
@@ -279,7 +294,7 @@ function Dock({ game }: { game: Game }) {
   game.toggleBuild = () => { if (!menu && next) setGroup(bdef(next).group); setMenu(!menu); game.setTool({ kind: 'look' }); };
   game.closeBuild = () => setMenu(false);
   const pick = (type: BType) => { if (game.dropped) return; game.setTool({ kind: 'build', type }); setMenu(false); };
-  const tool = (label: string, key: string, on: boolean, f: () => void) => <button class={on ? 'on' : ''} title={`${label} (${key})`} onClick={() => { setMenu(false); f(); }}>{label}</button>;
+  const tool = (label: keyof typeof ICONS, key: string, on: boolean, f: () => void) => <button class={on ? 'on' : ''} title={`${label} (${key})`} onClick={() => { setMenu(false); f(); }}><Icon name={label} />{label}</button>;
   const hint = game.hint();
   return (
     <footer class="dock">
@@ -287,7 +302,7 @@ function Dock({ game }: { game: Game }) {
       {menu && (
         <div class={`sheet${game.carry?.live ? ' away' : ''}`}>
           {game.guide && <p>Drag a building onto the ground, or click it and then the spot.</p>}
-          <nav>{GROUPS.map((g) => <button key={g} class={g === group ? 'on' : ''} onClick={() => setGroup(g)}>{g}{next && bdef(next).group === g ? <i class="dot" /> : null}</button>)}</nav>
+          <nav>{GROUPS.map((g) => <button key={g} class={g === group ? 'on' : ''} onClick={() => setGroup(g)}><span class="long">{g}</span><span class="short">{SHORT[g] ?? g}</span>{next && bdef(next).group === g ? <i class="dot" /> : null}</button>)}</nav>
           <div class="cards">
             {BTYPES.filter((b) => b !== 'lander' && bdef(b).group === group).map((b) => (
               <button key={b} class={b === next ? 'next' : ''} onPointerDown={(e) => { if (e.button === 0) game.grab(b, e.pointerId, e.clientX, e.clientY); }} onClick={() => pick(b)}><b>{bdef(b).name}</b>{game.guide && <span>{bdef(b).hint}</span>}{!game.colony.s.sandbox && <Cost stock={bdef(b).cost} />}</button>
@@ -309,7 +324,7 @@ function Dock({ game }: { game: Game }) {
         </div>
       )}
       <div class="tools">
-        <button class={`main${menu || t.kind === 'build' ? ' on' : ''}`} title="Build (B)" onClick={() => game.toggleBuild()}>Build</button>
+        <button class={`main${menu || t.kind === 'build' ? ' on' : ''}`} title="Build (B)" onClick={() => game.toggleBuild()}><Icon name="Build" />Build</button>
         {tool('Road', 'R', t.kind === 'road', () => game.pickTool('road'))}
         {tool('Post', 'P', t.kind === 'post', () => game.pickTool('post'))}
         {tool('Terraform', 'F', t.kind === 'shape', () => game.pickTool('shape'))}

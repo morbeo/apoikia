@@ -131,3 +131,35 @@ test('drag a building out of the menu, by mouse and by touch, and drag a road', 
   expect(await page.evaluate(() => Object.keys(window.apoikia.colony.s.segs).length)).toBeGreaterThan(before);
   await context.close();
 });
+
+for (const [name, width, height] of [['upright', 360, 640], ['sideways', 740, 360]] as const)
+  test(`phone ${name}: everything fits and most of the screen is map`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    await page.goto('/?seed=3');
+    const button = (label: string) => page.getByRole('button', { name: label, exact: true });
+    await expect(button('Build')).toBeVisible();
+    /** share of the screen under the interface, and buttons that stick out of it */
+    const layout = () => page.evaluate(() => {
+      const boxes = [...document.querySelectorAll('.top > *, .goal, .dock > div, .panel')].map((e) => e.getBoundingClientRect());
+      const out = [...document.querySelectorAll('.tools button, .options button, .sheet button, .speed button, .panel .close')]
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight); });
+      return { covered: boxes.reduce((a, r) => a + r.width * r.height, 0) / (innerWidth * innerHeight), out: out.map((e) => e.textContent) };
+    });
+    const idle = await layout();
+    expect(idle.out).toEqual([]);
+    expect(idle.covered).toBeLessThan(0.2);
+
+    await button('Build').tap();
+    expect((await layout()).out).toEqual([]);
+    await button('Terraform').tap();
+    expect((await layout()).out).toEqual([]);
+    await button('Change speed').tap();
+    expect(await page.evaluate(() => window.apoikia.speed)).toBe(2);
+    await button('Show goal').tap();
+    await expect(page.locator('.goal p')).toBeVisible();
+    await button('Menu').tap();
+    await expect(page.locator('.panel')).toBeVisible();
+    expect((await layout()).out).toEqual([]);
+    await context.close();
+  });
